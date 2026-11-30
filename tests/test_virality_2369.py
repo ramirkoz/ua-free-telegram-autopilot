@@ -1,5 +1,6 @@
 import json, unittest, tempfile, sqlite3, contextlib
 from pathlib import Path
+from sqlite_fixture_2374 import connect as fixture_connect
 from types import SimpleNamespace as NS
 from telegram_autopilot.v2.domain import ChannelConfig, ChannelMode, ChannelPolicy, Decision
 from telegram_autopilot.v2.virality_2369 import applies, guidance, validate_hook
@@ -18,7 +19,7 @@ def story(title,body):return {'id':123,'title':title,'raw_text':body,'source_url
 class Tests(unittest.TestCase):
  def test_actual_controls(self):
   path=Path(__file__).parent/'fixtures/live_2368.json'
-  for x in json.loads(path.read_text()):
+  for x in json.loads(path.read_text(encoding="utf-8")):
    with self.subTest(post=x['primary_message_id']):
     r=story(x['title'],x['title']+'\n'+x['final_text']);code=source_reason(C[x['channel_id']],r)
     self.assertEqual(bool(code),x['primary_message_id'] in {'2247','2250','1492','5861'})
@@ -51,6 +52,6 @@ class Tests(unittest.TestCase):
   r=story('Unusual sneaker design','Price: $180. A distinctive oversized form.');self.assertFalse(copy_issues(C[2],r,'Ціна $180.'));self.assertTrue(copy_issues(C[2],r,'Ціна не вказана.'))
  def test_quota(self):
   with tempfile.TemporaryDirectory() as tmp:
-   db=str(Path(tmp)/'test.db');store=NS(connect=lambda:sqlite3.connect(db))
+   db=str(Path(tmp)/'test.db');store=NS(connect=lambda:fixture_connect(db))
    self.assertTrue(reserve_support(store,'groq','test',now=100000));self.assertFalse(reserve_support(store,'groq','test',now=100001));self.assertTrue(reserve_support(store,'groq','test',now=100061))
 if __name__=='__main__':unittest.main(verbosity=2)

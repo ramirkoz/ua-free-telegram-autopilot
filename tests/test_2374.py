@@ -1,6 +1,7 @@
 import io,json,sqlite3,tempfile,unittest
 from datetime import datetime,timezone
 from pathlib import Path
+from sqlite_fixture_2374 import connect as fixture_connect
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 from PIL import Image,ImageDraw
@@ -37,7 +38,7 @@ class Tests2374(unittest.TestCase):
   a,b=row(119147),row(119427)
   with tempfile.TemporaryDirectory() as td:
    def connect():
-    con=sqlite3.connect(Path(td)/'db');con.row_factory=sqlite3.Row;return con
+    con=fixture_connect(Path(td)/'db');con.row_factory=sqlite3.Row;return con
    store=NS(connect=connect)
    with connect() as c:
     c.executescript('create table articles(id integer primary key,channel_id integer,title text,raw_text text,source_published_at text,published_at text,stage text,event_key text,final_text text);create table publication_delivery_journal(article_id integer,channel_id integer,state text);create table delivery_receipt_archive(article_id integer,channel_id integer,state text);')

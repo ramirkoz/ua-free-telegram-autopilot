@@ -1,6 +1,7 @@
 import unittest,json,sqlite3,tempfile,io,random
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
+from sqlite_fixture_2374 import connect as fixture_connect
 from types import SimpleNamespace as NS
 from PIL import Image
 from telegram_autopilot.v2.regional_incident_2373 import cumulative,same_group,facts
@@ -60,7 +61,7 @@ class Tests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as td:
    path=Path(td)/'data.db'
    def connect():
-    con=sqlite3.connect(path);con.row_factory=sqlite3.Row;return con
+    con=fixture_connect(path);con.row_factory=sqlite3.Row;return con
    store=NS(connect=connect)
    with connect() as c:
     c.executescript("""create table articles(id integer primary key,channel_id integer,title text,raw_text text,source_published_at text,published_at text,stage text,event_key text,final_text text);

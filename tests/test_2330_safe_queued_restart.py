@@ -50,7 +50,7 @@ def test_2330_replay_cannot_skip_durable_receipt_check_source_static():
     worker_source = inspect.getsource(runtime.RuntimeEngine._process_one)
     pub_source = inspect.getsource(publisher.Publisher.publish_one)
     from pathlib import Path
-    pub_source = Path(inspect.getsourcefile(publisher.Publisher)).read_text()
+    pub_source = Path(inspect.getsourcefile(publisher.Publisher)).read_text(encoding="utf-8")
     for source in (worker_source, pub_source):
         assert "strict_runtime_source_rejection_2367" in source
         assert "safe_same_day_queued_2330" not in source

@@ -1,5 +1,6 @@
 import json,sqlite3,tempfile,unittest
 from pathlib import Path
+from sqlite_fixture_2374 import connect as fixture_connect
 from types import SimpleNamespace as NS
 from unittest.mock import Mock,patch
 from telegram_autopilot.v2.domain import ChannelConfig,ChannelMode,ChannelPolicy,Decision
@@ -47,9 +48,9 @@ class Tests(unittest.TestCase):
  def test_article_budget_preflight(self):
   with tempfile.TemporaryDirectory() as td:
    db=Path(td)/'test.db'
-   with sqlite3.connect(db) as con:
+   with fixture_connect(db) as con:
     con.executescript('create table ai_article_budget_2360(article_id integer primary key,attempts integer,editorial_attempts integer);create table ai_usage_events(article_id integer,provider text,actual_openrouter_usd real);insert into ai_usage_events values(1,\'openrouter\',0.008);')
-   store=NS(connect=lambda:sqlite3.connect(db));self.assertFalse(reserve_paid_attempt(store,1,purpose='writer',projected_usd=.003));self.assertTrue(reserve_paid_attempt(store,1,purpose='writer',projected_usd=.001))
+   store=NS(connect=lambda:fixture_connect(db));self.assertFalse(reserve_paid_attempt(store,1,purpose='writer',projected_usd=.003));self.assertTrue(reserve_paid_attempt(store,1,purpose='writer',projected_usd=.001))
  def test_gateway_unknown_route_denied_before_transport(self):
   store=Mock();g=AIGateway(store);cfg=NS(ai_mode='openrouter',openrouter_models=[])
   g._runtime_slots=Mock(return_value=[]);g._openrouter_task_slots=Mock(return_value=[ag.legacy_ai.Slot(20,'openrouter','x-ai/grok-4.3','Grok')]);g._call_slot=Mock()
