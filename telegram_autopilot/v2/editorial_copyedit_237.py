@@ -58,6 +58,17 @@ def safe_copyedit_237(value: str, *, paragraph_limit: int = 420) -> str:
         text = pattern.sub(lambda m: _retain_case(m.group(0), replacement), text)
     if not text:
         return text
+    text = re.sub(r"^([а-яіїєґ])(?=[а-яіїєґ]|\s)", lambda m: m[1].upper(), text)
+    # Only paragraph boundaries after completed prose, not dots in abbreviations/URLs.
+    text = re.sub(r"(?<=[!?…])([ \t]*\n[ \t]*\n[ \t]*)([а-яіїєґ])(?=[а-яіїєґ])", lambda m: m[1]+m[2].upper(), text)
+    # Only capitalize unmistakable next sentence after !/? or an ordinary
+    # sentence-final word >= 4 characters. Never modify quotations or URLs.
+    if not any(mark in text for mark in ('«', '»', '“', '”', '"', 'http://', 'https://')):
+        def capitalize_boundary(m):
+            if m.group(1).casefold() in {"тощо", "прибл", "напр", "млрд", "проф", "акад", "відс"}:
+                return m.group(0)
+            return m.group(1) + m.group(2) + m.group(3).upper()
+        text = re.sub(r"(?u)\b([а-яіїєґ]{4,})([.!?][ \t\r\n]+)([а-яіїєґ])(?=[а-яіїєґ])", capitalize_boundary, text)
     paragraphs = re.split(r"(\n\s*\n)", text)
     return "".join(_split_long_paragraph(p, paragraph_limit) if not p.startswith("\n") else p
                    for p in paragraphs)

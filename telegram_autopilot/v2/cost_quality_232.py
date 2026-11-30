@@ -7,15 +7,34 @@ from __future__ import annotations
 
 import re
 
-EXPENSIVE_DEFAULT_MODELS = frozenset({"x-ai/grok-4.20", "x-ai/grok-4.20-multi-agent"})
+# LIVE 2.3.71: an unqualified new Grok 4.3 became the main author.
+# Only previously exercised exact model IDs may enter automatic paid copy.
+# Explicit manual model lists retain their existing semantics.
+COPY_MODELS = frozenset({"openai/gpt-5.6-luna", "openai/gpt-5.6-luna-pro",
+                         "openai/gpt-6-luna", "openai/gpt-6-luna-pro"})
+READER_MODELS = frozenset({"mistralai/mistral-nemo", "cohere/command-r7b-12-2024",
+    "mistralai/mistral-small-24b-instruct-2501", "qwen/qwen3.7-flash",
+    "~deepseek/deepseek-v4-flash-latest", "deepseek/deepseek-v4-flash-0731"})
+AUTO_CALL_USD = 0.006
+
+def automatic_model_approved(model, purpose):
+    purpose = str(purpose).casefold()
+    model = str(model).casefold()
+    if purpose == "reader_gate":
+        return model in READER_MODELS
+    if purpose in PAID_EDITORIAL_PURPOSES:
+        return model in COPY_MODELS
+    return True
+
+def estimated_request_usd(row, prompt_chars, max_output_tokens):
+    # Conservative estimate, not an invoice or exact tokenizer count.
+    import math
+    rates = (row.prompt_price, row.completion_price)
+    if not all(math.isfinite(x) and x >= 0 for x in rates):
+        return math.inf
+    return max(64, math.ceil(prompt_chars / 2)) * rates[0] + max(1, int(max_output_tokens)) * rates[1]
+
 PAID_EDITORIAL_PURPOSES = frozenset({"writer", "final_editor", "reader_gate", "rewrite", "complex_rewrite"})
-
-
-def order_openrouter_editorial_models(models: tuple[str, ...], *, manual: bool) -> tuple[str, ...]:
-    """Treat Grok as last-resort only for automatic editorial routing."""
-    if manual:
-        return models  # explicit operator order remains authoritative
-    return tuple(sorted(models, key=lambda m: (str(m).casefold() in EXPENSIVE_DEFAULT_MODELS,)))
 
 
 def safe_format_candidate(text: str, error: Exception) -> str:
@@ -63,3 +82,29 @@ def civic_guidance_not_live_alert(source: str) -> bool:
     return (len(text) >= 280 and bool(_CIVIC_SERVICE.search(text))
             and bool(_CIVIC_ACTION.search(text))
             and not bool(_IMMEDIATE_ALERT.search(text)))
+
+
+def retry_instruction_2370(error: Exception) -> str:
+    """One bounded class-specific correction, no new facts or discarded QA."""
+    reason = str(error or '').casefold()
+    if 'source_gap_2373' in reason:
+        hint = 'Прибери службові фрази про відсутність деталей; збережи підтверджені факти, природну мову та чинний обсяг. Не вигадуй подробиць.'
+    elif 'unit_conflict_2373' in reason:
+        hint = 'Не повторюй суперечливе зіставлення одиниць із джерела. Збережи лише однозначно підтверджену інформацію без нового перерахунку.'
+    elif 'ai додав число' in reason:
+        hint = 'Заборонено перераховувати або вигадувати числа. Скопіюй цифри та одиниці дослівно з SOURCE, прибери необов’язкові числа.'
+    elif 'не повернув природний український текст' in reason:
+        hint = 'Поверни тільки завершений природний український текст, без англійських пояснень, російських форм та змішаних абеток. Збережи всі факти.'
+    elif 'lowercase_sentence_start' in reason:
+        hint = 'Починай текст і кожне завершене речення з великої літери; не змінюй назви та дослівні цитати.'
+    elif 'надто коротко' in reason or 'editorial_min_two_sentences: final' in reason:
+        hint = 'Розкрий центральну історію, конкретні подробиці та результат з SOURCE у повному тексті заданого обсягу, щонайменше двома завершеними реченнями. Не добирай обсяг вигадками.'
+    elif 'понад жорсткий ліміт' in reason or 'надто довго' in reason:
+        hint = 'Вкладися в задану верхню межу, прибери другорядні подробиці, не центральний факт або застереження.'
+    elif 'надто довгий абзац' in reason or 'перевантажене речення' in reason or 'суцільна стіна' in reason:
+        hint = 'Розбий довгі речення та абзаци на короткі завершені думки, збережи факти.'
+    elif 'final_story_loss' in reason:
+        hint = 'Збережи змістовні абзаци чернетки та застереження; виправ лише справжні недоліки.'
+    else:
+        return ''
+    return '\nПОВТОРНА СПРОБА: ' + hint

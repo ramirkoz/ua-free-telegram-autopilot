@@ -562,6 +562,19 @@ class RuntimeEngine:
                 self._job_activity(state, "deferred")
                 return True
 
+            # Owner source-only admission before dedupe, media or paid AI.
+            from .editorial_owner_2368 import source_reason as owner_source_reason_2368
+            cfg_2368 = self.store.get_channel(channel_id)
+            reason_2368 = owner_source_reason_2368(cfg_2368, article)
+            if reason_2368:
+                self.store.reject_editorial_article(article_id, reason_2368)
+                state.processed += 1
+                self._job_activity(state, "rejected")
+                self._job_activity(state, "completed")
+                event("editorial", "owner source rejected before dedupe 2368",
+                      channel_id=channel_id, article_id=article_id, reason=reason_2368)
+                return True
+
             if str(article["stage"]) in {str(Stage.COLLECTED), str(Stage.EXTRACTED)}:
                 # 2.3.53: source eligibility precedes ALL event dedupe. Without
                 # this, a 303-character rejected notice can become the canonical

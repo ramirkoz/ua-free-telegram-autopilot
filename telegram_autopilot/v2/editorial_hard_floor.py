@@ -50,8 +50,6 @@ def two_sentence_reason(article: Any, final_text: str | None = None) -> str:
     if len(facts(source)) < 2:
         from .monitoring_service_facts import structured_schedule
         if not structured_schedule(article):
-            from .monitoring_service_facts import structured_schedule
-        if not structured_schedule(article):
             return "EDITORIAL_MIN_TWO_SENTENCES: source"
     if final_text is not None and len(facts(final_text)) < 2:
         return "EDITORIAL_MIN_TWO_SENTENCES: final"
@@ -72,11 +70,32 @@ _TRAFFIC = re.compile(r"(?iu)\b(?:перекри\w*|обмеж\w*\s+рух\w*|о
 _KIN = re.compile(r"(?iu)\b(?:одна\s+родина|однією\s+родиною|усі\s+(?:троє|три)\s+(?:однієї\s+)?родини)\b")
 
 
+# A completed official daily battlefield report is not a live aerial alert.
+# Require attribution, a completed reporting period and an explicit outcome.
+# Never exempt a source containing live movement/alert wording.
+def settled_official_summary(article: Any) -> bool:
+    original = (_v(article, "raw_text") or _v(article, "title")).casefold()
+    original = re.sub(r"https?://\S+", " ", original)
+    return bool(re.search(r"\bгенштаб\s+зсу", original)
+        and re.search(r"\b(?:минулої\s+доби|минулу\s+добу|попередньої\s+доби)\b", original)
+        and re.search(r"\b(?:відбито|відбили)\b.{0,85}\bатак", original)
+        and not re.search(r"\b(?:зараз|наразі|щойно|летить|летять|рухається|рухаються|курс(?:ом)?\s+на|повітряна\s+тривога)\b", original))
+
+
+def source_aerial_reason(article: Any) -> str:
+    original = (_v(article, "raw_text") + " " + _v(article, "title")).casefold()
+    if (_AIR_ALERT.search(original) and _AIR_ROUTE.search(original)
+            and not _SETTLED.search(original) and not settled_official_summary(article)):
+        return "MONITORING_UNSETTLED_AERIAL_SOURCE"
+    return ""
+
+
 def fabricated_event_reason(article: Any, final_text: str) -> str:
     original = (_v(article, "raw_text") + " " + _v(article, "title")).casefold()
     outgoing = str(final_text or "").casefold()
-    if _AIR_ALERT.search(original) and _AIR_ROUTE.search(original) and not _SETTLED.search(original):
-        return "MONITORING_UNSETTLED_AERIAL_SOURCE"
+    source_reason = source_aerial_reason(article)
+    if source_reason:
+        return source_reason
     if _AIR_ALERT.search(original) and _AIR_ROUTE.search(original) and _TRAFFIC.search(outgoing) and not _TRAFFIC.search(original):
         return "FACT_UNSUPPORTED_TRAFFIC_CLOSURE"
     if _KIN.search(outgoing) and not _KIN.search(original):
@@ -99,5 +118,7 @@ def dispatch_sentence_reason_2367(article: Any, final_text: str | None = None, *
     if not re.search(r"[А-Яа-яІіЇїЄєҐґA-Za-z0-9]", source):
         return "MONITORING_CONTEXT_MISSING"
     if final_text is not None and not facts(final_text):
-        return "MONITORING_INCOMPLETE_FINAL_2367"
+        from .numeric_schedule_2313 import exact_schedule_tail_2368
+        if not exact_schedule_tail_2368(_v(article, "raw_text"), final_text):
+            return "MONITORING_INCOMPLETE_FINAL_2367"
     return ""

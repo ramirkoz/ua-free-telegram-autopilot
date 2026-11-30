@@ -452,7 +452,6 @@ def openai_compatible_chat(
                     timeout_seconds=timeout_seconds,
                     **({"single_request": True} if single_request else {}),
                 )
-                text, runtime_model = _extract_openai_text(response)
                 usage = response.get("usage") if isinstance(response, dict) else {}
                 usage = usage if isinstance(usage, dict) else {}
                 input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
@@ -461,9 +460,15 @@ def openai_compatible_chat(
                 actual_cost_usd = 0.0
                 if name == "openrouter":
                     try:
-                        actual_cost_usd = max(0.0, float(usage.get("cost") or response.get("cost") or 0.0))
+                        actual_cost_usd = max(0.0, float(usage.get("cost") or (response.get("cost") if isinstance(response, dict) else 0) or 0.0))
                     except (TypeError, ValueError):
                         actual_cost_usd = 0.0
+                try:
+                    text, runtime_model = _extract_openai_text(response)
+                except ProviderAPIError as exc:
+                    if name == "openrouter" and isinstance(response, dict) and (usage or actual_cost_usd):
+                        exc.reported_usage = (str(response.get("model") or active_model), input_tokens, output_tokens, total_tokens, actual_cost_usd)
+                    raise
                 return ProviderReply(
                     text=text,
                     model=runtime_model or active_model,

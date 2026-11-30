@@ -92,6 +92,8 @@ def non_overridable_quality_issues(channel: Any, article: Any, final_text: str) 
     claim polarity, manufactured casualties or other high-confidence safety.
     """
     issues: list[str] = []
+    from .editorial_owner_2368 import copy_issues
+    issues.extend(copy_issues(channel, article, final_text))
     if channel.mode == ChannelMode.MONITORING:
         from .source_safety_2315 import monitoring_invite_bait_reason
         bait = monitoring_invite_bait_reason(article)

@@ -2331,6 +2331,10 @@ class V2Store:
                         f"CASE WHEN {age}<{urgent} THEN {source_time} END DESC,"
                         "j.id ASC"
                     )
+                if channel_id == 3:
+                    # Advisory priority only, not a publication entitlement.
+                    regional_priority = "CASE WHEN c.channel_mode='monitoring' AND (a.title LIKE '%графік%відключен%' OR a.title LIKE '%Графік%відключен%' OR a.title LIKE '%наслідки%обстріл%' OR a.title LIKE '%Наслідки%атак%' OR a.title LIKE '%змінено%маршрут%' OR a.title LIKE '%змінено%рух%') THEN 0 ELSE 1 END"
+                    ordering = regional_priority + " ASC," + ordering
                 row=con.execute(
                     """SELECT j.* FROM jobs j JOIN articles a ON a.id=j.article_id
                        JOIN channels c ON c.id=j.channel_id

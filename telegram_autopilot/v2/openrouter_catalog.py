@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..network import fetch_url
 from ..paths import cache_dir
+from .cost_quality_232 import automatic_model_approved, estimated_request_usd, AUTO_CALL_USD, PAID_EDITORIAL_PURPOSES
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +54,7 @@ def _cache_path() -> Path:
 
 def _price(value: object) -> float:
     try:
-        result = float(str(value or "0"))
+        result = float(str(value))
     except Exception:
         return math.inf
     return result if result >= 0 else math.inf
@@ -127,8 +128,8 @@ def _load_cache() -> tuple[OpenRouterModel, ...]:
         return tuple(OpenRouterModel(
             id=str(row["id"]),
             name=str(row.get("name") or row["id"]),
-            prompt_price=float(row.get("prompt_price") or 0.0),
-            completion_price=float(row.get("completion_price") or 0.0),
+            prompt_price=_price(row.get("prompt_price")),
+            completion_price=_price(row.get("completion_price")),
             context_length=int(row.get("context_length") or 0),
             quality=_quality_hint(str(row["id"]), str(row.get("name") or row["id"])),
             free=bool(row.get("free", False)),
@@ -264,13 +265,16 @@ def candidate_models_for_task(
     limit: int = 5,
     force: bool = False,
 ) -> tuple[OpenRouterModel, ...]:
-    editorial_task = str(purpose or "").strip().casefold() in {"writer", "final_editor", "complex_rewrite", "rewrite"}
+    purpose = str(purpose or "content").strip().casefold()
+    editorial_task = purpose in {"writer", "final_editor", "complex_rewrite", "rewrite"}
     # Agentic research ensembles are expensive and are not default copywriters.
     # Explicit operator-configured model IDs use a separate route.
     catalog = tuple(
         row for row in model_catalog(force=force)
         if _chat_compatible_id(row.id)
-        and (not editorial_task or "multi-agent" not in row.id.casefold())
+        and automatic_model_approved(row.id, purpose)
+        and (purpose not in PAID_EDITORIAL_PURPOSES or
+             estimated_request_usd(row, prompt_chars, max_output_tokens) <= AUTO_CALL_USD)
     )
     start, ceiling = route_tiers(purpose, strategy)
     start_rank = _TIER_RANK[start]
@@ -307,6 +311,11 @@ def candidate_models_for_task(
         # Preserve budget caps and task-tier eligibility.
         if str(purpose or "").strip().casefold() in {"writer", "final_editor", "complex_rewrite", "rewrite"}:
             eligible.sort(key=lambda row: (-row.quality, row.blended_price_million, -row.context_length, row.id))
+            if strategy != "quality":
+                # Previously observed valid writer; never admit a model outside
+                # the existing quality/context/price tiers. Preserve all manual routes.
+                eligible.sort(key=lambda row: (row.id.casefold().endswith("-pro"),
+                    estimated_request_usd(row, prompt_chars, max_output_tokens)))
         else:
             eligible.sort(key=lambda row: (row.blended_price_million, -row.quality, -row.context_length, row.id))
         for row in eligible[:8]:

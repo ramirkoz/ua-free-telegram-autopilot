@@ -372,6 +372,8 @@ class BoundedStrictIngestService(StrictIngestService):
                       channel_id=channel_id, source_id=source.id,
                       source=source.name, **evidence)
             source_added = 0
+            owner_filtered_2368 = 0
+            from .editorial_owner_2368 import source_reason
             for item in items:
                 stale_reason = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
@@ -380,6 +382,10 @@ class BoundedStrictIngestService(StrictIngestService):
                 ) if runtime_started_at else ""
                 if stale_reason:
                     stale_filtered += 1
+                    continue
+                # A digest is not a candidate at all; never enqueue for processing.
+                if source_reason(cfg, item) == "MONITORING_NEWS_DIGEST_2368":
+                    owner_filtered_2368 += 1
                     continue
                 # Old/cross-source identities remain under the existing store and
                 # Telegram delivery ledger. Never rescue existing pre-start rows.
@@ -429,6 +435,7 @@ class BoundedStrictIngestService(StrictIngestService):
             event(
                 "ingest", "source collected", channel_id=channel_id, source_id=source.id,
                 source=source.name, items=len(items), added=source_added, duration_ms=duration_ms,
+                digest_filtered_2368=owner_filtered_2368,
             )
 
         def commit_failure(source: Source, detail: str, duration_ms: int, *, timeout: bool = False) -> None:

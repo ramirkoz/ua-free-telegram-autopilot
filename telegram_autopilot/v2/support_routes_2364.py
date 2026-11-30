@@ -54,6 +54,10 @@ def reserve_support(store, provider, prompt, *, now=None):
             ).fetchone() is not None
             if recent or hour >= MAX_HOURLY or day >= MAX_DAILY or used + size > MAX_DAILY_BYTES:
                 con.commit()
+                from .loghub import event
+                event('ai', 'support quota detail 2369', provider=provider,
+                      reason='spacing' if recent else 'hour' if hour >= MAX_HOURLY else 'day' if day >= MAX_DAILY else 'bytes',
+                      hour_count=int(hour), day_count=int(day), bytes_reserved=int(used), request_bytes=size)
                 return False
             con.execute('INSERT INTO ai_support_admission_2364 VALUES (?,?,?)', (provider,stamp,size))
             con.commit()

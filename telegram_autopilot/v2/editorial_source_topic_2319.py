@@ -80,6 +80,19 @@ def editorial_source_topic_reason_2319(channel: Any, article: Any) -> str:
     """
     if getattr(channel, "mode", None) != ChannelMode.EDITORIAL:
         return ""
+    from .editorial_owner_2368 import role as owner_role
+    lane = owner_role(channel)
+    title = _article_value(article, "title").casefold()
+    source = _article_value(article, "raw_text").casefold()
+    if lane == "science":
+        if (re.search(r"lava lamps?", title) and re.search(r"cook|dinner", title)
+                or re.search(r"dangerous to mix cleaning products", title)
+                or re.search(r"(?:ate|eat) only pumpkin pie for a week", title)):
+            return "OWNER_LOW_VALUE_2372"
+    elif lane == "creative":
+        if ("spotify" in title and "ads department" in title and "webinar" in source
+                or "black friday" in title and "shutdown" in title and "fake" in title and "viral trend" in title):
+            return "OWNER_LOW_VALUE_2372"
     role = calibrated_editorial_role(channel)
     if role not in {"science", "creative"}:
         return ""

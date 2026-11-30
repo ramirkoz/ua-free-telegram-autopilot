@@ -40,7 +40,8 @@ def post_language_issues_2316(text: str) -> tuple[str, ...]:
     # A full stop followed by a lowercase Ukrainian letter is not a legal
     # sentence boundary. Ignore URLs and list bullets to reduce false flags.
     visible = re.sub(r"https?://\S+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", " ", value)
-    if _LOWER_SENTENCE.search(visible):
+    visible = re.sub(r"(?iu)\b(?:м|с|вул|просп|ім|обл|р-н|ст|р|грн|тис|млн|млрд|км|см|мм|кг|год|хв|сек|п|т|д|ін)\.(?=\s)", " ", visible)
+    if re.match(r"^\s*[а-яіїєґ](?=[а-яіїєґ]|\s)", visible) or _LOWER_SENTENCE.search(visible):
         issues.append("UA_2316_LOWERCASE_SENTENCE_START")
     return tuple(dict.fromkeys(issues))
 

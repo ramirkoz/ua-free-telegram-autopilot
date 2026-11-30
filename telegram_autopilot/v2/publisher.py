@@ -104,15 +104,25 @@ def _last_gap_ok(last_iso: str, minutes: int) -> bool:
 
 
 
-_VIDEO_EXPECTED_WORDS = (
-    "video", "trailer", "teaser", "clip", "footage", "commercial", "spot", "campaign film",
-    "відео", "відеоролик", "ролик", "трейлер", "тизер", "рекламний ролик",
-)
+_VIDEO_TITLE_2374 = re.compile(r"(?iu)\b(?:video(?![ -]+games?\b|[ -]+gaming\b|[ -]+cards?\b)|trailer|teaser|footage|campaign film|music video|tv commercial|відео(?!ігр|гро)|відеоролик\w*|трейлер\w*|тизер\w*|рекламн\w*\s+ролик\w*)\b")
+_VIDEO_BODY_2374 = re.compile(r"(?iu)\b(?:watch\s+(?:the|this|our)\s+(?:video|trailer|clip)|(?:video|trailer)\s+(?:below|above)|дивіться\s+відео|перегляньте\s+(?:відео|трейлер)|на\s+відео\s+(?:видно|показано))\b")
 
 
 def _video_expected(article: Any) -> bool:
-    text = (str(article["title"] or "") + "\n" + str(article["raw_text"] or "")[:3500] + "\n" + str(article["final_text"] or "")[:1800]).casefold()
-    return any(word in text for word in _VIDEO_EXPECTED_WORDS)
+    # Title/final claims or explicit source evidence, not site navigation or
+    # incidental 'video game', 'commercial', 'spot' substrings.
+    from .event_memory import _v
+    title, raw, final = (_v(article,k) for k in ("title","raw_text","final_text"))
+    try:
+        layout=json.loads(_v(article,"article_layout_json") or "{}")
+    except (TypeError,ValueError):
+        layout={}
+    # Existing scoped extraction is positive evidence; navigation text is not.
+    from ..video_links import scoped_video_links, canonical_video_url
+    bound=bool(isinstance(layout,dict) and (scoped_video_links(layout) or any(
+        canonical_video_url(str(u)) for u in (layout.get("video_links") or []) if isinstance(u,str))))
+    return bool(bound or _VIDEO_TITLE_2374.search(title) or _VIDEO_TITLE_2374.search(final)
+                or _VIDEO_BODY_2374.search(raw[:6000]))
 
 def _telegram_video_recovery(article: Any) -> str:
     try:
@@ -255,6 +265,13 @@ class Publisher:
             # Only verified page-owned media is retained, not RSS ads or a new
             # article's text. The existing source URL and final caption stay immutable.
             candidates = list(refreshed.media_urls or [])
+            meta = layout.get("featured_meta")
+            if not candidates and isinstance(meta, dict) and meta.get("provenance") in {"jsonld_article_image", "verified_og", "page_hero", "verified_video_poster"}:
+                # These provenances are assigned by the existing exact-page
+                # extractor; never reconstruct URLs from asset keys or alt text.
+                featured = str(layout.get("featured") or "")
+                if featured:
+                    candidates.append(featured)
             if not candidates:
                 return article, current, "no_source_media"
             from ..media import valid_public_media
@@ -269,7 +286,7 @@ class Publisher:
                 existing_layout = {}
             # Retain immutable delivery and recovery metadata on READY articles.
             # Import only source-owned media evidence from the refreshed page.
-            for key in ("featured", "featured_meta", "blocks", "video_links", "video_embed_count", "gallery_detected"):
+            for key in ("featured", "featured_meta", "featured_video", "blocks", "page_image_assets", "video_links", "video_embed_count", "gallery_detected", "article_identity"):
                 if key in layout:
                     existing_layout[key] = layout[key]
             existing_layout["media_page_recovered"] = True
@@ -288,6 +305,35 @@ class Publisher:
             event("media", "source page recovery failed", level=30,
                   channel_id=int(channel.id), article_id=int(article["id"]), detail=str(exc)[:250])
             return article, current, "fetch_failed"
+
+    def _recover_expected_video_2374(self, channel, article, source_url, bundle, excluded_urls):
+        if channel.mode != ChannelMode.EDITORIAL or bundle.source_kind == "telegram" or not source_url.startswith(("https://","http://")):
+            return bundle
+        # A direct attachment is already video evidence; existing verified link wins.
+        if any(x.kind=="video" for x in bundle.items) or bundle.video_link or bundle.video_links or not _video_expected(article):
+            return bundle
+        try:
+            from ..collector import hydrate_article_page, _article_title_identity
+            from .event_memory import _v
+            from dataclasses import replace
+            refreshed=hydrate_article_page(source_url,title=_v(article,"title"),raw_text=_v(article,"raw_text"),media_urls=[])
+            layout=json.loads(str(refreshed.article_layout_json or "{}"))
+            if not isinstance(layout,dict) or (layout.get("article_identity") or {}).get("status")=="MISMATCH" or not _article_title_identity(_v(article,"title"),str(refreshed.title or "")):
+                return bundle
+            copy=dict(article)
+            copy.update(article_layout_json=json.dumps(layout,ensure_ascii=False),media_json=json.dumps(refreshed.media_urls or [],ensure_ascii=False))
+            recovered=build_publication_media_bundle(channel,copy,excluded_urls=excluded_urls)
+            # Only accepted source-bound video links, or actual validated video.
+            # Keep original media selection unless a validated direct video exists.
+            if any(x.kind=="video" for x in recovered.items) and not recovered.media_validation_error:
+                event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="direct_video")
+                return recovered
+            if recovered.video_link and not recovered.media_validation_error:
+                event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
+                return replace(bundle,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
+        except Exception as exc:
+            event("media","2374 exact-page video recovery failed",level=30,article_id=int(article["id"]),detail=str(exc)[:250])
+        return bundle
 
     def _media_recovery_plan(self, article: Any, bundle: Any, *, video_expected: bool = False) -> tuple[str, int | None, int]:
         """Classify missing required media as recoverable/probe/permanent."""
@@ -605,6 +651,13 @@ class Publisher:
                 event("publish", "stale source refused before Telegram", level=30,
                       channel_id=channel_id, article_id=article_id, reason=stale_reason)
                 return "SOURCE_FRESHNESS:" + stale_reason
+        from .editorial_owner_2368 import source_reason as owner_source_reason_2368
+        owner_reason = owner_source_reason_2368(channel, article)
+        if owner_reason:
+            self.store.reject_editorial_article(article_id, owner_reason)
+            event("publish", "owner source hard stop 2368", channel_id=channel_id,
+                  article_id=article_id, reason=owner_reason)
+            return owner_reason
         # Strongest safety boundary: abort before any image/video preparation
         # and before every Telegram call, including old READY rows on upgrade.
         from .publication_safety import is_ai_rejection_text
@@ -730,7 +783,9 @@ class Publisher:
         # Non-retryable hard stop. A model refusal, a one-word caption or
         # an active threat must never become a public post after an AI retry.
         from .editorial import hard_editorial_reject, prepublish_quality_issues
-        critical = hard_editorial_reject(channel, article, current_text)
+        from .source_gap_2373 import missing_local_context, issue as source_gap_issue
+        from .residual_2373 import expired_outage_schedule, incompatible_unit_issue
+        critical = missing_local_context(article) or expired_outage_schedule(article) or source_gap_issue(current_text) or incompatible_unit_issue(current_text) or hard_editorial_reject(channel, article, current_text)
         if critical:
             self.store.reject_editorial_article(article_id, "2.1.0 editorial hard stop: " + critical)
             event(
@@ -873,6 +928,9 @@ class Publisher:
                 return verified
             article, bundle = verified
 
+        # Refresh only before delivery begins; never alter an inflight media list.
+        if channel.mode == ChannelMode.EDITORIAL and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"):
+            bundle = self._recover_expected_video_2374(channel, article, source_url, bundle, recurring)
         # One story, one captioned Telegram album. Cap AFTER exact original
         # media parity checks and BEFORE downloading or contacting Telegram.
         if bundle.count > 10:
@@ -905,7 +963,7 @@ class Publisher:
                 commercial_editorial = EditorialRuntimeProfile(str(channel.editorial_runtime_profile)) == EditorialRuntimeProfile.COMMERCIAL_EDITORIAL
             except Exception:
                 commercial_editorial = False
-            if commercial_editorial and _video_expected(article):
+            if commercial_editorial and _video_expected(article) and not any(x.kind == "video" for x in bundle.items):
                 event("media", "VIDEO_EXPECTED_BUT_NOT_FOUND", level=30, channel_id=channel_id, article_id=article_id, source_url=source_url)
 
         text = str(article["final_text"] or "").strip()
@@ -1021,6 +1079,11 @@ class Publisher:
                     error_code="READER_GATE_2359_UNAVAILABLE", detail=str(exc), retry_seconds=300, count_attempt=False)
                 return "READER_GATE_2359_UNAVAILABLE"
             if reader_issues:
+                from .virality_2369 import applies
+                if applies(channel) and 'interesting' in reader_issues and reader_reason.startswith('NO_STORY:'):
+                    self.store.reject_editorial_article(article_id, "VIRALITY_2369_FINAL_REJECT: " + reader_reason)
+                    event("editorial", "virality final rejected 2369", channel_id=channel_id, article_id=article_id, reason=reader_reason)
+                    return "VIRALITY_2369_FINAL_REJECT"
                 detail = "READER_GATE_2359: " + ", ".join(reader_issues) + "; " + reader_reason
                 outcome = self.store.requeue_quality_rewrite(article_id,
                     error_code="READER_GATE_2359", detail=detail, max_attempts=2)
@@ -1162,10 +1225,35 @@ class Publisher:
             )
             return "MONITORING_VIDEO_DELIVERY_INCOMPLETE"
 
+        # 2.3.73: avoid re-uploading photos of a verified same regional incident.
+        # Never change the media list of a partially delivered publication.
+        repeated_regional_photos = 0
+        if channel_id == 3 and channel.mode == ChannelMode.MONITORING and prepared and not prepare_failures:
+            prior_delivery = self.store.telegram_delivery_state(article_id) or {}
+            if not prior_delivery.get("media_message_ids"):
+                from .regional_photo_2373 import remove_repeated
+                try:
+                    unique, repeated = remove_repeated(self.store, article, prepared)
+                    # Preserve required media and source-owned video promises.
+                    if repeated and (unique or (policy in {"preferred","optional"} and not video_required_by_copy(str(article["raw_text"] or ""),post_text))):
+                        prepared = unique
+                        repeated_regional_photos = repeated
+                        event("media", "2373 repeated incident photos removed", channel_id=channel_id,
+                              article_id=article_id, removed=repeated, remaining=len(prepared))
+                    elif repeated:
+                        self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                            error_code="REGIONAL_MEDIA_ALREADY_PUBLISHED_2373",
+                            detail="Усі фото цієї події вже опубліковані; необхідне нове медіа",
+                            retry_seconds=None, count_attempt=False)
+                        return "REGIONAL_MEDIA_ALREADY_PUBLISHED_2373"
+                except Exception as exc:
+                    event("media","2373 photo history unavailable",level=30,channel_id=channel_id,
+                          article_id=article_id,detail=str(exc)[:300])
         if not prepared:
             # Preferred/optional may intentionally degrade to text when media cannot
             # be fetched. Required was handled above and can never reach this branch.
-            self._delivery_sending(article_id, mode="text_fallback", expected_media_count=0)
+            fallback_mode = "regional_update_text" if repeated_regional_photos else "text_fallback"
+            self._delivery_sending(article_id, mode=fallback_mode, expected_media_count=0)
             try:
                 text_result = send_text_attributed(
                     token,
@@ -1179,13 +1267,13 @@ class Publisher:
             except TelegramError as exc:
                 self.store.fail_delivery(article_id, str(exc), outcome_unknown=bool(getattr(exc, "outcome_unknown", False)))
                 return self._telegram_failure(article_id, channel_id, exc)
-            self._delivery_ack(article_id, message_id=text_result.message_id, message_ids=list(text_result.message_ids), media_count=0, complete=True, mode="text_fallback")
+            self._delivery_ack(article_id, message_id=text_result.message_id, message_ids=list(text_result.message_ids), media_count=0, complete=True, mode=fallback_mode)
             self._mark_published(article_id, channel, message_id=text_result.message_id, media_count=0, message_ids=text_result.message_ids)
             event(
                 "publish", "published text after media preparation failure", level=30, channel_id=channel_id, article_id=article_id,
                 message_id=text_result.message_id, media_policy=policy, source_media_count=source_media_count,
                 bundle_media_count=bundle.count, prepared_media_count=0, failed_media_count=len(prepare_failures),
-                published_media_count=0, media_outcome="TEXT_FALLBACK",
+                published_media_count=0, media_outcome="REGIONAL_UPDATE_PHOTOS_ALREADY_SENT" if repeated_regional_photos else "TEXT_FALLBACK",
             )
             return "PUBLISHED"
 
@@ -1377,6 +1465,13 @@ class Publisher:
             return "CAPTION_STATE_MISSING"
 
         self._mark_published(article_id, channel, message_id=final_caption_message_id, media_count=delivery_count, message_ids=media_ids[:delivery_count])
+        if channel_id == 3 and not media_ids[:already_sent]:
+            try:
+                from .regional_photo_2373 import remember
+                remember(self.store, article, prepared)
+            except Exception as exc:
+                event("media", "2373 committed photo ledger unavailable",level=30,
+                      channel_id=channel_id,article_id=article_id,detail=str(exc)[:300])
         if channel.mode == ChannelMode.EDITORIAL:
             try:
                 self.store.remember_published_web_media_2324(article_id, prepared)

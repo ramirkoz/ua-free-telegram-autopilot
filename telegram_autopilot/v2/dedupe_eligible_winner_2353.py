@@ -42,6 +42,9 @@ def eligible_event_anchor_2353(channel: Any, current: Any, candidate: Any) -> bo
     if getattr(channel, "mode", None) != ChannelMode.MONITORING:
         return True
 
+    from .editorial_owner_2368 import source_reason
+    if source_reason(channel, candidate):
+        return False
     if monitoring_short_material_reason_2352(channel, candidate):
         return False
 

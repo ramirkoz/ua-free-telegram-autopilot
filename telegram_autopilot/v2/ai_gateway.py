@@ -16,12 +16,12 @@ from ..secrets_store import load_secrets
 from .domain import AIModelHealth, BlockedBy, ProviderHealth, ProviderState
 from .loghub import event
 from .ai_economics_237 import current_ai_article
-from .openrouter_catalog import _chat_compatible_id, candidate_model_ids_for_task, recommended_model_ids
+from .openrouter_catalog import _chat_compatible_id, candidate_model_ids_for_task, recommended_model_ids, model_catalog
 from .provider_api import ProviderAPIError, gemini_generate, openai_compatible_chat
 from .qa_route_efficiency_238 import conservative_completed_tail, suppress_reasoning_only_route, bounded_local_timeout
 from .ai_route_circuit_263 import RouteContractCircuit
 from .qa_adjacent_word_239 import repair_adjacent_repeated_word
-from .cost_quality_232 import order_openrouter_editorial_models, safe_format_candidate, PAID_EDITORIAL_PURPOSES
+from .cost_quality_232 import safe_format_candidate, PAID_EDITORIAL_PURPOSES, automatic_model_approved, estimated_request_usd, AUTO_CALL_USD
 from .storage import V2Store, now_iso
 from .support_routes_2364 import support_slots, reserve_support, validate_support_response
 
@@ -45,7 +45,7 @@ _SELECTOR_CACHE_LOCK_2363 = threading.Lock()
 _CONTRACT_FAILURE_MARKERS = (
     "не повернув json", "no json", "invalid json", "порожн", "empty", "reasoning but no final",
     "no final content", "invalid decision", "placeholder", "must be boolean", "invalid event_type",
-    "editor_2330_publish_without_source_evidence", "support_2364_",
+    "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
 )
@@ -312,6 +312,10 @@ def _rc111_qa_signature(error: Exception) -> str:
         return "source_attribution"
     if "суцільна стіна" in low or "надто довгий абзац" in low:
         return "structure"
+    if "не повернув природний український текст" in low:
+        return "ukrainian_language"
+    if "надто коротко" in low:
+        return "too_short"
     if "неповернув json" in low or "не повернув json" in low or "пошкоджений json" in low:
         return "json"
     return ""
@@ -434,8 +438,6 @@ class AIGateway:
                     purpose=str(purpose or "content"), detail=str(exc)[:700],
                 )
                 models = ()
-        if str(purpose or "").casefold() in PAID_EDITORIAL_PURPOSES:
-            models = order_openrouter_editorial_models(tuple(models), manual=bool(manual))
         eligible = tuple(model_id for model_id in models if _chat_compatible_id(model_id))
         if len(eligible) != len(models):
             event(
@@ -956,7 +958,7 @@ class AIGateway:
         ]
         openrouter_slots = self._openrouter_task_slots(
             cfg,
-            purpose="final_editor" if purpose == "reader_gate" else str(purpose or "content"),
+            purpose=str(purpose or "content"),
             prompt_chars=len(text_prompt),
             max_output_tokens=max_output_tokens,
         ) if mode in {"codex", "openrouter"} else []
@@ -967,7 +969,26 @@ class AIGateway:
         editorial_cost_guard = str(purpose or "").casefold() in PAID_EDITORIAL_PURPOSES
         direct = support_slots(free_slots, purpose, validator, text_prompt, max_output_tokens)
         direct = self._order_by_contract_success(direct, purpose)
-        route_slots = direct + self._order_by_contract_success(openrouter_slots, purpose)
+        ordered_paid = self._order_by_contract_success(openrouter_slots, purpose)
+        auto_copy = editorial_cost_guard and not getattr(cfg, "openrouter_models", None)
+        prices = {}
+        if auto_copy:
+            # Discovery, health demotion and fallback cannot bypass the same gate.
+            try:
+                prices = {row.id: row for row in model_catalog()}
+            except Exception:
+                prices = {}
+            ordered_paid = [slot for slot in ordered_paid
+                            if automatic_model_approved(slot.model, purpose) and slot.model in prices]
+            if purpose != "reader_gate" and str(getattr(cfg, "openrouter_strategy", "balanced")).casefold() != "quality":
+                ordered_paid.sort(key=lambda slot: (self._contract_unreliable(purpose, slot.model),
+                    slot.model.casefold().endswith("-pro"),
+                    estimated_request_usd(prices[slot.model], len(text_prompt), max_output_tokens)))
+        if purpose in {"editorial_selector", "monitoring_selector"} and not getattr(cfg, "openrouter_models", None):
+            # LIVE 2.3.69: Solar Mini returned valid selector decisions; prefer
+            # it only when already admitted by the catalog and not demoted.
+            ordered_paid = sorted(ordered_paid, key=lambda s: (self._contract_unreliable(purpose,s.model), s.model.casefold() != "upstage/solar-mini-4-5"))
+        route_slots = direct + ordered_paid
         direct_attempted = False
         direct_admission_denied = set()
         if not route_slots:
@@ -999,9 +1020,10 @@ class AIGateway:
                           purpose=purpose, ai_calls_saved=1)
                     return AIResult(cached[1].text, cached[1].provider, cached[1].model,
                                     "validated selector checkpoint")
+        retry_instruction_2370 = ""
         paid_attempts_232 = 0
         paid_spend_232 = 0.0
-        paid_attempt_limit_232 = 1 if purpose == "reader_gate" else 2
+        paid_attempt_limit_232 = 2
         paid_spend_limit_232 = 0.006  # USD per gateway invocation, not a per-day budget.
         for slot in route_slots:
             provider = slot.provider
@@ -1059,11 +1081,30 @@ class AIGateway:
                       purpose=str(purpose or "content"),
                       paid_attempt_charged=False)
                 continue
+            # Check projected spend before consuming a paid attempt or sending.
+            projected = 0.0
+            if provider == "openrouter" and auto_copy:
+                projected = estimated_request_usd(prices[slot.model], len(text_prompt + retry_instruction_2370), max_output_tokens)
+                if projected > AUTO_CALL_USD or paid_spend_232 + projected > paid_spend_limit_232:
+                    lock.release()
+                    event("ai", "automatic route cost admission denied 2372", model=slot.model, purpose=purpose,
+                          projected_usd=round(projected, 6), article_id=current_ai_article()[1])
+                    continue
+                daily = float(getattr(cfg, "openrouter_daily_budget_usd", 0) or 0)
+                monthly = float(getattr(cfg, "openrouter_monthly_budget_usd", 0) or 0)
+                try:
+                    if ((daily > 0 and self.store.openrouter_spend_usd(hours=24) + projected > daily)
+                        or (monthly > 0 and self.store.openrouter_spend_usd(month=True) + projected > monthly)):
+                        lock.release()
+                        continue
+                except Exception:
+                    lock.release()
+                    raise
             # Only a real admitted request consumes a per-task paid attempt.
             if provider == "openrouter":
                 from .ai_cost_2360 import reserve_paid_attempt
                 try:
-                    admitted = reserve_paid_attempt(self.store, current_ai_article()[1], editorial=editorial_cost_guard, purpose=purpose)
+                    admitted = reserve_paid_attempt(self.store, current_ai_article()[1], editorial=editorial_cost_guard, purpose=purpose, projected_usd=projected)
                 except Exception:
                     lock.release()
                     raise
@@ -1099,11 +1140,11 @@ class AIGateway:
                     output, runtime_model, label, input_tokens, output_tokens, total_tokens = self._call_slot(
                         slot,
                         cfg,
-                        text_prompt,
+                        text_prompt + retry_instruction_2370,
                         max_output_tokens=max_output_tokens,
                         timeout_seconds=timeout_seconds,
                         json_mode=json_mode,
-                        **({"exact_model": True, "single_request": True} if support_direct else {}),
+                        **({"exact_model": True, "single_request": True} if support_direct or provider == "openrouter" else {}),
                     )
                     actual_cost = self._consume_last_actual_cost()
                     if provider == "openrouter" and editorial_cost_guard:
@@ -1196,6 +1237,9 @@ class AIGateway:
                             validation_failures += 1
                             self._note_contract_outcome(purpose, runtime_model, ok=False, error=first_error)
                             signature=_rc111_qa_signature(first_error)
+                            if purpose in {"writer", "final_editor", "rewrite", "complex_rewrite"}:
+                                from .cost_quality_232 import retry_instruction_2370 as repair_hint
+                                retry_instruction_2370 = repair_hint(first_error)
                             if signature and not support_direct:
                                 validation_signatures[signature]=int(validation_signatures.get(signature,0))+1
                             self._mark_task_failure(provider, runtime_model, first_error)
@@ -1265,6 +1309,18 @@ class AIGateway:
                         self._selector_cache_2363[cache_key] = (time.monotonic(), result)
                 return result
             except Exception as exc:
+                # A returned usage receipt is charge evidence even without final content.
+                reported = getattr(exc, "reported_usage", None)
+                if provider == "openrouter" and reported is not None:
+                    failed_model, inp, out, total, cost = reported
+                    self.store.record_ai_usage(provider=provider, model=failed_model,
+                        purpose=str(purpose or "content"), input_tokens=inp, output_tokens=out,
+                        total_tokens=total, estimated_openrouter_usd=_openrouter_reference_cost(failed_model, inp, out),
+                        actual_openrouter_usd=cost)
+                    paid_spend_232 += cost
+                    transport_attempts += 1
+                    event("ai", "failed completion usage recorded 2370", provider=provider, model=failed_model,
+                          purpose=purpose, article_id=current_ai_article()[1], actual_openrouter_usd=cost)
                 # lock is already released by the inner finally for call failures.
                 failures.append(f"{slot.label}: {exc}")
                 self._note_contract_outcome(purpose, slot.model, ok=False, error=exc)

@@ -513,7 +513,7 @@ class SupervisorService:
                 fresh_heartbeat
                 and str(state.get("phase") or "") in {"publish", "idle"}
                 and int(stats.get("ready_publishable") or 0) >= 2
-                and int(stats.get("ready_permanent_blocked") or 0) == 0
+                # A separate permanently blocked draft does not make two usable READY items stalled.
                 and int(stats.get("published_60m") or 0) > 0
             )
             true_stall = bool(

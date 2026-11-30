@@ -985,7 +985,7 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
                 prior = (self.store.get_article(memory_match.prior_article_id)
                          if channel is not None and channel.mode == ChannelMode.MONITORING
                          and memory_match.prior_article_id is not None else None)
-                if prior is not None and material_monitoring_update_237(current, prior):
+                if prior is not None and "2373 cumulative" not in memory_match.reason and material_monitoring_update_237(current, prior):
                     event("dedupe", "2.3.7 material event update protected",
                           channel_id=channel_id, article_id=article_id,
                           prior_article_id=memory_match.prior_article_id)
@@ -1019,6 +1019,17 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
         else:
             candidates = self._candidate_rows(channel_id, int(article_id), hours)
 
+        if channel_id == 3 and not published_only:
+            from .regional_incident_2373 import cumulative
+            from .dedupe_eligible_winner_2353 import eligible_event_anchor_2353
+            ready = [r for r in candidates if str(r["stage"]) == "READY" and str(r["decision"]) == "PUBLISH"
+                     and str(r["blocked_by"] or "") in ("", "NONE")
+                     and str(r["final_text"] or "").strip()
+                     and eligible_event_anchor_2353(channel, current, r)
+                     and not self.store.delivery_journal(int(r["id"]))]
+            relation, prior = cumulative(current, ready)
+            if relation == "DUPLICATE" and prior is not None:
+                return DedupeResult("DUPLICATE",int(prior["id"]),"2373 cumulative READY regional incident facts")
         scientific_names = bool(channel.dedupe_scientific_names) if channel else False
         compound_events = bool(channel.dedupe_compound_events) if channel else False
         rare_terms = bool(channel.dedupe_rare_terms) if channel else False
@@ -1044,6 +1055,12 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
             except Exception:
                 pass
             if channel is not None and channel.mode == ChannelMode.MONITORING:
+                # Only an eligible READY or delivered candidate can suppress a
+                # newly identified source-side event; other work stays intact.
+                if str(candidate["stage"]) in {"READY", "PUBLISHED"} and str(candidate["decision"]) == "PUBLISH":
+                    from .event_memory import regional_relation_2372
+                    if regional_relation_2372(current, candidate) == "DUPLICATE":
+                        return DedupeResult("DUPLICATE", int(candidate["id"]), "2.3.72 verified regional event identity")
                 from .monitoring_event_update_237 import material_monitoring_update_237
                 update_reason = material_monitoring_update_237(current, candidate)
                 if update_reason:
