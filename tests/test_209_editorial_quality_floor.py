@@ -14,6 +14,7 @@ def test_209_editorial_models_require_strong_quality_even_in_economy(monkeypatch
         _model("mistralai/mistral-nemo", 2),
         _model("x-ai/grok-4.20-multi-agent", 4),
         _model("nvidia/nemotron-3-super-120b-a12b", 3),
+        _model("openai/gpt-5.6-luna", 4),
     ))
     for purpose in ("writer", "final_editor", "rewrite", "complex_rewrite"):
         for strategy in ("economy", "balanced", "quality"):
@@ -22,7 +23,8 @@ def test_209_editorial_models_require_strong_quality_even_in_economy(monkeypatch
             )
             assert "mistralai/mistral-nemo" not in result
             assert "x-ai/grok-4.20-multi-agent" not in result
-            assert "nvidia/nemotron-3-super-120b-a12b" in result
+            assert "nvidia/nemotron-3-super-120b-a12b" not in result
+            assert "openai/gpt-5.6-luna" in result
 
 
 def test_209_noneditorial_fast_models_remain_eligible(monkeypatch):

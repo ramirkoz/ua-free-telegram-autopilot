@@ -12,7 +12,7 @@ MAX_PAID_TOTAL_ATTEMPTS = 8
 OBSERVED_USD_LIMIT = 0.010
 
 
-def reserve_paid_attempt(store, article_id: int, *, editorial: bool = True, purpose: str = "") -> bool:
+def reserve_paid_attempt(store, article_id: int, *, editorial: bool = True, purpose: str = "", projected_usd: float = 0.0) -> bool:
     """Persist BEFORE sending, including timeouts/invalid results; atomic across workers."""
     if not article_id:
         return True
@@ -32,7 +32,7 @@ def reserve_paid_attempt(store, article_id: int, *, editorial: bool = True, purp
             total_limit = MAX_PAID_TOTAL_ATTEMPTS - reserve
             editorial_limit = MAX_PAID_EDITORIAL_ATTEMPTS - editorial_reserve
             selector_blocked = reserve == 3 and editorial_attempts >= MAX_PAID_EDITORIAL_ATTEMPTS - 2
-            if attempts >= total_limit or (editorial and editorial_attempts >= editorial_limit) or selector_blocked or spend >= OBSERVED_USD_LIMIT:
+            if attempts >= total_limit or (editorial and editorial_attempts >= editorial_limit) or selector_blocked or spend >= OBSERVED_USD_LIMIT or spend + max(0.0, projected_usd) > OBSERVED_USD_LIMIT:
                 con.rollback()
                 event('ai', 'article paid editorial budget exhausted 2360', article_id=article_id, attempts=attempts, editorial_attempts=editorial_attempts, actual_usd=round(spend,6), purpose=phase, reserved_attempts=reserve, total_limit=total_limit, editorial_limit=editorial_limit)
                 return False
@@ -53,7 +53,8 @@ def _field(article, key):
 
 def review_key(channel, article, text):
     # Exact source and exact body, including punctuation. Policy change invalidates receipt.
-    parts = ['2360', str(channel.id), str(getattr(channel,'mode','')),
+    from .virality_2369 import applies
+    parts = ['2371' if applies(channel) else '2360', str(channel.id), str(getattr(channel,'mode','')),
              str(getattr(channel,'editorial_runtime_profile','')), repr(getattr(channel,'policy',None)),
              _field(article,'title'), _field(article,'raw_text'),
              _field(article,'canonical_source_url'), _field(article,'source_url'), str(text).strip()]

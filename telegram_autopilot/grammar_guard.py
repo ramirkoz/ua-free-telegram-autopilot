@@ -151,3 +151,9 @@ def preserves_human_copyedit(original: str, polished: str) -> bool:
     # Most words in the polished version must already belong to the accepted
     # candidate. The final article-level Fact Guard still runs afterwards.
     return len(a_tokens & b_tokens) / len(b_tokens) >= 0.64
+
+
+def specific_grammar_risk_2371(value: str) -> bool:
+    """Attested lexical/syntax risks only; length alone is not a defect."""
+    text = str(value or "")
+    return any(pattern.search(text) for pattern in _GRAMMAR_RISK_PATTERNS) or has_language_quality_risk(text)

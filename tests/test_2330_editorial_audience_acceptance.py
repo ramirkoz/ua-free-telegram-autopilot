@@ -244,7 +244,7 @@ def test_2330_calibrated_publish_needs_real_source_quote_without_second_ai_call(
 
     valid = (
         '{"decision":"publish","reason":"Вчені підтвердили нове вимірювання",'
-        '"angle":"Нова модель темної матерії",'
+        '"angle":"Новий вимір гравітації пояснює темну матерію","broad":true,"retellable":true,"hook_type":"research",'
         '"source_quote":"Researchers measured a new gravitational effect in 500 observations."}'
     )
     engine = object.__new__(ed.EditorialEngine)
@@ -252,6 +252,10 @@ def test_2330_calibrated_publish_needs_real_source_quote_without_second_ai_call(
     engine.gateway = Gateway(valid)
     outcome = engine._select_editorial(SCIENCE, article)
     assert outcome.decision == Decision.PUBLISH
+    assert engine.gateway.calls == 1
+
+    engine.gateway = Gateway(valid.replace("Researchers measured a new gravitational effect in 500 observations.", "Q1"))
+    assert engine._select_editorial(SCIENCE, article).decision == Decision.PUBLISH
     assert engine.gateway.calls == 1
 
     for bad in (

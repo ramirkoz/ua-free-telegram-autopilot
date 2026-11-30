@@ -65,3 +65,100 @@ def schedule_guidance(text: str) -> str:
         if _SCHEDULE_CONTEXT.search(clean) and len(_TIME_ATOM.findall(clean)) >= 4
         else ""
     )
+
+
+# Complete explicit group rows; no date inference or arithmetic. The source
+# itself remains immutable. Reject ambiguous duplicate groups / partial rows.
+_GROUP_ROW_2366 = re.compile(r"(?<![\d.])([1-6]\.[12])\s*[:：]\s*")
+_CLOCK_2366 = r"(?:[01]\d|2[0-3]):[0-5]\d|24:00"
+_RANGE_2366 = re.compile(r"(?:" + _CLOCK_2366 + r")\s*[–—-]\s*(?:" + _CLOCK_2366 + r")")
+
+
+def schedule_rows_2366(raw: str) -> tuple[tuple[str, str], ...]:
+    text = restore_joined_schedule_rows(raw)
+    if not _SCHEDULE_CONTEXT.search(text):
+        return ()
+    matches = list(_GROUP_ROW_2366.finditer(text))
+    rows = []
+    for i, match in enumerate(matches):
+        end = matches[i+1].start() if i+1 < len(matches) else len(text)
+        tail = text[match.end():end].strip()
+        # Only accept an entire row containing ranges; no partial/guessed table.
+        parts = [part.strip() for part in tail.split(',')]
+        if not parts or not all(_RANGE_2366.fullmatch(part) for part in parts):
+            return ()
+        rows.append((match[1], tail))
+    return tuple(rows) if len(rows) >= 2 and len({group for group, _ in rows}) == len(rows) else ()
+
+
+def schedule_row_guidance_2366(raw: str) -> str:
+    rows = schedule_rows_2366(raw)
+    if not rows:
+        return ""
+    return ("ТОЧНІ РЯДКИ ОДНІЄЇ ТАБЛИЦІ SOURCE (не нові факти):\n"
+            + "\n".join(f"{group}: {times}" for group, times in rows)
+            + "\nНе переставляй проміжки між чергами, не виводь дату з часу обробки; використовуй лише прямо вказану у SOURCE дату. Не копіюй усі рядки, якщо це не вміщується; дій за правилами каналу та збережи посилання на першоджерело.\n")
+
+# A second, strict row recognizer for final copy. It recognizes only explicit
+# group/range lines; never guesses a missing queue or date from context.
+_ROW_LINE_2368 = re.compile(r'(?m)^\s*(?:[•▪🔹🔸-]\s*)?(?:черга\s+)?([1-6]\.[12])\s*[:：]\s*(.*?)\s*$', re.I)
+
+
+def _range_key_2368(value: str) -> tuple[str, ...]:
+    return tuple(re.sub(r'\s+', '', p).replace('—', '-').replace('–', '-') for p in _RANGE_2366.findall(value))
+
+
+def schedule_row_issues_2368(source: str, candidate: str) -> tuple[str, ...]:
+    """Only provable group/range associations, not generic numeric overlap."""
+    rows = schedule_rows_2366(source)
+    if not rows:
+        return ()
+    allowed = {group: _range_key_2368(times) for group, times in rows}
+    issues = []
+    seen = set()
+    for group, tail in _ROW_LINE_2368.findall(restore_joined_schedule_rows(candidate)):
+        ranges = _range_key_2368(tail)
+        if not ranges or group not in allowed or not set(ranges) <= set(allowed[group]) or group in seen:
+            issues.append('MONITORING_SCHEDULE_ROW_MISMATCH_2368: ' + group)
+        seen.add(group)
+    return tuple(issues)
+
+
+def exact_schedule_tail_2368(source: str, candidate: str) -> bool:
+    """A complete verified table may end with a clock instead of a period."""
+    rows = schedule_rows_2366(source)
+    if not rows:
+        return False
+    allowed = {group: _range_key_2368(times) for group, times in rows}
+    last = str(candidate or '').strip().splitlines()[-1:] 
+    if not last:
+        return False
+    match = _ROW_LINE_2368.fullmatch(last[0])
+    if not match:
+        return False
+    group, tail = match.groups()
+    parts = [p.strip() for p in tail.split(',')]
+    return bool(parts and all(_RANGE_2366.fullmatch(p) for p in parts) and
+                _range_key_2368(tail) == allowed.get(group) and not schedule_row_issues_2368(source, candidate))
+
+
+def format_exact_schedule_2368(source: str) -> str:
+    """Lossless formatting of an explicit single schedule; no generated facts.
+
+    Only use for a single complete table with a source-owned Ukrainian heading
+    containing a date and explicitly identifying scheduled disconnections.
+    Otherwise leave the original AI path in charge.
+    """
+    rows = schedule_rows_2366(source)
+    if not rows:
+        return ''
+    raw = restore_joined_schedule_rows(source).strip()
+    start = _GROUP_ROW_2366.search(raw)
+    if not start:
+        return ''
+    heading = raw[:start.start()].strip()
+    if (not heading or len(heading)>260 or not re.search(r'(?iu)\bграфік\w*\s+(?:погодинн\w*\s+)?відключен\w*', heading)
+            or not re.search(r'(?iu)\b\d{1,2}\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)\b', heading)
+            or re.search(r'(?iu)\b(?:не\s+буде|скасован\w*|можлив\w*|орієнтовн\w*|попередн\w*)\b', heading)):
+        return ''
+    return heading + '\n\n' + '\n'.join(f'{group}: {times}' for group,times in rows)

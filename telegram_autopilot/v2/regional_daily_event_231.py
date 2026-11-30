@@ -26,7 +26,7 @@ _DAILY = re.compile(
     r"(?iu)(?:\b(?:упродовж|протягом|впродовж)\s+(?:минулої\s+)?доби\b|"
     r"\bза\s+(?:минул\w*|попередн\w*)?\s*добу\b|"
     r"\bвчора\b|\bпідсумк\w*\s+(?:атак\w*|обстріл\w*)|"
-    r"\bза\s+\d{1,2}\s+жовтня\b|\bподробиц\w*\s+удар\w*)"
+    r"\b(?:за|впродовж|упродовж|протягом)\s+\d{1,2}\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)\b|\bподробиц\w*\s+удар\w*)"
 )
 _ATTACK = re.compile(r"(?iu)\b(?:атак\w*|удар\w*|обстріл\w*|обстріля\w*)")
 _INJURED = re.compile(r"(?iu)(?:поран\w*|постраждал\w*|травм\w*|дістал\w*\s+поранен\w*)")
@@ -50,7 +50,8 @@ _CASUALTIES = re.compile(
     r"(?:\s+\w+){0,2}\s+"
     r"(?:поранен\w*|постраждал\w*|дістал\w*\s+поранен\w*|"
     r"отримал\w*\s+поранен\w*)\b|"
-    r"\b(?:поранен\w*|постраждал\w*)\s+(?:" + _NUMBER + r")\b(?![-–‑]річн)"
+    r"\b(?:поранен\w*|постраждал\w*)\s+(?:" + _NUMBER + r")\b(?![-–‑]річн)|"
+    r"\b(?:" + _NUMBER + r")\s+(?:поранен\w*|постраждал\w*)\b"
 )
 _NUMBER_FIRST = re.compile(r"(?iu)^\s*(" + _NUMBER + r")\b")
 _NUMBER_LAST = re.compile(r"(?iu)\b(" + _NUMBER + r")\s*$")
@@ -75,7 +76,7 @@ def _source(row: Any) -> str:
     # Raw original body takes precedence. Joining a truncated title to the body
     # can fabricate adjacent tokens (e.g. a date becomes a casualty count).
     source = _get(row, "raw_text") or _get(row, "title")
-    return _URL.sub(" ", source[:12000]).casefold()
+    return re.sub(r"(?<=[а-яіїєґ])(?=[А-ЯІЇЄҐ][а-яіїєґ])", " ", _URL.sub(" ", source[:12000])).casefold()
 
 
 def _source_time(row: Any) -> datetime | None:
@@ -131,12 +132,16 @@ def regional_daily_facts(row: Any) -> dict[str, Any]:
     strike_totals = set()
     for match in _STRIKES.finditer(text):
         # Distinguish aggregate daily count from rockets/UAV/airstrike breakdown.
-        prefix = text[max(0, match.start()-105):match.start()]
-        if re.search(r"(?iu)(?:упродовж|протягом|за|впродовж)\s+(?:минулої\s+)?доби|загалом", prefix):
+        prefix = text[max(0, match.start()-105):match.start()].rsplit(".", 1)[-1]
+        if re.search(r"(?iu)(?:упродовж|протягом|за|впродовж)\s+(?:(?:минулої\s+)?доби|\d{1,2}\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня))|загалом|\bминулої\s+доби\b", prefix):
             strike_totals.add(int(match.group(1)))
     strikes = next(iter(strike_totals)) if len(strike_totals) == 1 else None
     ages = sorted({int(x) for x in _AGE.findall(text) if 0 < int(x) < 100})
-    injured = _casualty_number(text)
+    # A headline/lead total can coexist with city and locality subtotals.
+    # Require the explicit fatality+injury aggregate construction, not max(counts).
+    aggregate = re.findall(r"(?iu)\b(?:загинул\w*|загибл\w*|вбил\w*)[^.!?]{0,65}?\bще\s+(\d{1,3})\s+(?:отримал\w*\s+)?поран\w*", text)
+    aggregate_counts = {int(n) for n in aggregate if 0<int(n)<1000}
+    injured = next(iter(aggregate_counts)) if len(aggregate_counts)==1 else _casualty_number(text)
     # Listing four injured people with four distinct ages can corroborate the
     # aggregate, but cannot override an explicit different aggregate number.
     if injured is None and len(ages) >= 3:

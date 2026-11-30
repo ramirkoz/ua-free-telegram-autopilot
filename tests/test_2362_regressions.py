@@ -45,9 +45,9 @@ def test_prompt_only_removes_redundant_literal():
     assert len(out)<len(prompt)
 
 
-def test_routine_retail_1479_with_related_cards():
+def test_retail_metadata_alone_not_a_portfolio_veto_2368():
     article={'title':'Lil Uzi Vert Weaves a Rainbow of Thread Into the Vans Authentic 44 Pink Cosmos','raw_text':'Footwear\nColorway: Pink/Multi-ColorSKU: VN0010WY3TD\nMSRP: TBC\nRelease Date: Holiday 2026\nThe pair arrives with woven threads, pink eyelets and logos. Read Full Article Related Stories: interactive inventions and accessible design.'}
-    assert creative_portfolio_reason(article)=='CREATIVE_ROUTINE_RETAIL_LISTING_2362'
+    assert not creative_portfolio_reason(article)  # Topic novelty remains the selector's job.
     assert not creative_portfolio_reason(dict(article,raw_text=article['raw_text'].replace('The pair arrives','The pair is made from recycled plastic. The pair arrives')))
     assert not creative_portfolio_reason({'title':'Headphones packaged in a bag of chips','raw_text':'An unusual packaging campaign.'})
 

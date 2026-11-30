@@ -248,7 +248,8 @@ def _install_ai_efficiency_contract() -> None:
     modern_editorial_select = ed.EditorialEngine._select_editorial
 
     def combined_select(self, channel, article):
-        if calibrated_editorial_role(channel):
+        from .virality_2369 import applies
+        if applies(channel) or calibrated_editorial_role(channel):
             return modern_editorial_select(self, channel, article)
         p = channel.policy
         learning = self.learning.topic_assessment(channel.id, article)

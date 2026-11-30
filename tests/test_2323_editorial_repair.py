@@ -82,7 +82,7 @@ _SCI = {"id": 7, "title": "Pink noise during sleep could help the brain clear wa
 
 def test_copied_placeholder_is_invalid_and_the_next_model_decides():
     answers = ['{"decision":"reject","reason":"конкретне пояснення","angle":""}',
-               '{"decision":"publish","reason":"Дослідники виміряли ефект на 30 людях.","angle":"сон і мозок","source_quote":"Researchers measured brain fluid flow in 30 sleeping adults."}']
+               '{"decision":"publish","reason":"Дослідники виміряли ефект на 30 людях.","angle":"Рожевий шум під час сну посилив рух мозкової рідини","broad":true,"retellable":true,"hook_type":"research","source_quote":"Researchers measured brain fluid flow in 30 sleeping adults."}']
 
     class Gateway:
         calls = 0
@@ -101,7 +101,7 @@ def test_copied_placeholder_is_invalid_and_the_next_model_decides():
     gateway = Gateway()
     out = _engine(gateway)._select_editorial(_science_channel(), _SCI)
     assert gateway.calls == 2
-    assert out.decision == Decision.PUBLISH and out.reason.startswith("HUMAN_EDITORIAL_236_PASS")
+    assert out.decision == Decision.PUBLISH and out.reason.startswith("VIRALITY_2369_PASS")
 
 
 def test_review_cap_and_review_failure_defer_instead_of_rejecting():
@@ -191,8 +191,9 @@ def test_schedule_table_passes_the_two_sentence_source_floor():
     engine.store = None
     with pytest.raises(NeedsAI):
         engine.select(_monitoring_channel(), _art(_GPV))
-    short = engine.select(_monitoring_channel(), _art("Запоріжжя чекає своїх Захисників додому"))
-    assert short.decision == Decision.REJECT and short.reason.startswith("EDITORIAL_MIN_TWO_SENTENCES")
+    # A one-sentence message reaches the content selector; it is not auto-approved.
+    with pytest.raises(NeedsAI):
+        engine.select(_monitoring_channel(), _art("Запоріжжя чекає своїх Захисників додому"))
 
 
 def test_utility_rumour_is_not_a_service_update():

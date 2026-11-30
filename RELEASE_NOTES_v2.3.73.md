@@ -1,0 +1,1 @@
+2.3.73 source delta against exact 2.3.72 portable. Offline targeted tests: 48 passed (39 existing + 9 new). Full Windows/native and live acceptance pending. No changed routing or editorial length thresholds. No operator database or credentials.

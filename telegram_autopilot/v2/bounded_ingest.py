@@ -16,7 +16,7 @@ from .strict_ingest import StrictIngestService, collect_strict
 from .commercial_yield_237 import prioritize_commercial_sources, commercial_source_yield_rows_24h
 from .commercial_diversity_257 import commercial_published_share_7d
 from .commercial_fetch_effort_247 import commercial_page_fetch_limits
-from .freshness_fence_241 import source_freshness_rejection, restart_source_rejection
+from .freshness_fence_241 import source_freshness_rejection, strict_runtime_source_rejection_2367
 from .domain import ChannelMode
 from .linked_teaser_hydration_253 import teaser_page_target, hydrate_linked_teaser
 
@@ -261,7 +261,7 @@ class BoundedStrictIngestService(StrictIngestService):
             # feeds, only enrich stories actually eligible AFTER runtime start;
             # source items still reach the ordinary date/dedupe pre-AI gate.
             def eligible_for_rss_enrichment(item: CollectedArticle) -> bool:
-                rejection = restart_source_rejection(
+                rejection = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
                 )
@@ -311,7 +311,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 from .editorial_hard_floor import facts
                 for item in items:
                     if (len(facts(str(item.raw_text or ""))) >= 2
-                            or restart_source_rejection(str(item.published_at or ""),
+                            or strict_runtime_source_rejection_2367(str(item.published_at or ""),
                                 runtime_started_at, str(source_checkpoints.get(str(source.id), "")))
                             or self._existing_reason(channel_id, source.id, item.external_id, item.url)):
                         continue
@@ -326,7 +326,7 @@ class BoundedStrictIngestService(StrictIngestService):
                           no_timestamp_guess=True, identity_media_unchanged=True)
             if source.kind == "telegram":
                 for item in items:
-                    if runtime_started_at and restart_source_rejection(
+                    if runtime_started_at and strict_runtime_source_rejection_2367(
                         str(item.published_at or ""), runtime_started_at,
                         str(source_checkpoints.get(str(source.id), "")),
                     ):
@@ -372,14 +372,20 @@ class BoundedStrictIngestService(StrictIngestService):
                       channel_id=channel_id, source_id=source.id,
                       source=source.name, **evidence)
             source_added = 0
+            owner_filtered_2368 = 0
+            from .editorial_owner_2368 import source_reason
             for item in items:
-                stale_reason = restart_source_rejection(
+                stale_reason = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
                     rolling_window_hours=editorial_rolling_hours,
                 ) if runtime_started_at else ""
                 if stale_reason:
                     stale_filtered += 1
+                    continue
+                # A digest is not a candidate at all; never enqueue for processing.
+                if source_reason(cfg, item) == "MONITORING_NEWS_DIGEST_2368":
+                    owner_filtered_2368 += 1
                     continue
                 # Old/cross-source identities remain under the existing store and
                 # Telegram delivery ledger. Never rescue existing pre-start rows.
@@ -429,6 +435,7 @@ class BoundedStrictIngestService(StrictIngestService):
             event(
                 "ingest", "source collected", channel_id=channel_id, source_id=source.id,
                 source=source.name, items=len(items), added=source_added, duration_ms=duration_ms,
+                digest_filtered_2368=owner_filtered_2368,
             )
 
         def commit_failure(source: Source, detail: str, duration_ms: int, *, timeout: bool = False) -> None:

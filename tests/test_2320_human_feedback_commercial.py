@@ -116,25 +116,24 @@ def _engine(second):
     return obj
 
 
-def test_production_selector_rescues_verified_human_false_negative():
+def test_production_selector_does_not_shop_for_positive_after_explicit_reject():
     art=_article()
     quote="solar energy, showing curated art without a power outlet"
     engine=_engine({"decision":"publish", "source_quote":quote, "reason":"Novel energy design"})
     outcome=engine._select_editorial(_channel(), art)
-    assert outcome.decision == Decision.PUBLISH
-    assert "SECOND_OPINION_2320" in outcome.reason
-    assert len(engine.gateway.prompts)==2
-    assert "36 із 57" in engine.gateway.prompts[0]
-    assert "solar energy" in engine.gateway.prompts[1]
+    assert outcome.decision == Decision.REJECT
+    assert outcome.reason.startswith("VIRALITY_2369_REJECT")
+    assert len(engine.gateway.prompts)==1
+    assert "solar energy" in engine.gateway.prompts[0]
 
 
-def test_production_selector_fails_closed_on_unverifiable_quote():
+def test_production_selector_reject_never_requests_unverifiable_second_quote():
     art=_article()
     engine=_engine({"decision":"publish", "source_quote":"fabricated success that source never states",
                     "reason":"too optimistic"})
     out=engine._select_editorial(_channel(),art)
     assert out.decision==Decision.REJECT
-    assert len(engine.gateway.prompts)==2
+    assert len(engine.gateway.prompts)==1
 
 
 def test_source_additions_are_one_time_scoped_and_not_operator_overrides(tmp_path):

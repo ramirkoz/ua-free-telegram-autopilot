@@ -151,6 +151,9 @@ def _facts(row: Any) -> dict[str, Any]:
 
 
 def _relation(now_row: Any, prior_row: Any) -> str:
+    relation = regional_relation_2372(now_row, prior_row)
+    if relation:
+        return relation
     now, prior = _facts(now_row), _facts(prior_row)
     if not now or not prior or now["family"] != prior["family"]:
         return ""
@@ -227,7 +230,8 @@ def find_published_event(store: Any, current: Any, *, window_hours: int = 48) ->
 
     No UNKNOWN, READY or automatic reject can establish a publication.
     """
-    if not _facts(current):
+    from .regional_incident_2373 import facts as cluster_facts, cumulative
+    if not cluster_facts(current) and not _facts(current) and not (_v(current, "channel_id") == "3" and (_regional_anchor(current) or "кількість поранених зросла до" in _regional_source(current) or "генштаб" in _regional_source(current))):
         return EventMatch()
     _ensure(store)
     channel_id = int(_v(current, "channel_id") or 0)
@@ -245,7 +249,7 @@ def find_published_event(store: Any, current: Any, *, window_hours: int = 48) ->
         ).fetchall()
         delivered = con.execute(
             """SELECT a.id,a.channel_id,a.title,a.raw_text,a.source_published_at,
-                      a.published_at,a.event_key AS event_id
+                      a.published_at,a.event_key AS event_id,a.final_text,a.stage
                FROM articles a
                WHERE a.channel_id=? AND a.id<>? AND a.stage='PUBLISHED'
                  AND datetime(a.published_at)>=datetime('now',?)
@@ -258,6 +262,12 @@ def find_published_event(store: Any, current: Any, *, window_hours: int = 48) ->
                ORDER BY datetime(a.published_at) DESC LIMIT 300""",
             (channel_id, article_id, f"-{hours} hours"),
         ).fetchall()
+    # Current delivered rows contain the actual sent text; use these ahead of archived source-only history.
+    relation, prior = cumulative(current, delivered)
+    if relation and prior is not None:
+        pid=int(_v(prior,"id"))
+        key=_v(prior,"event_id") or f"ev25:{channel_id}:{pid}"
+        return EventMatch(relation,pid,key,"2373 cumulative regional incident facts")
     seen = set()
     candidates = sorted([*historical, *delivered], key=lambda r: _date({"published_at": _v(r, "published_at")}) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     for candidate in candidates:
@@ -292,6 +302,10 @@ def record_committed_event(store: Any, article_id: int) -> str:
     match = find_published_event(store, row)
     event_id = match.event_id if match.event_id else f"ev25:{channel_id}:{article_id}"
     facts = _facts(row)
+    from .regional_incident_2373 import facts as cluster_facts
+    cluster = cluster_facts(row)
+    if cluster:
+        facts = {"family":"regional_incident_2373","place":"zaporizhzhia","target":cluster["scope"],"count":cluster["count"],"tags":sorted(cluster["tags"])}
     stamp = _v(row, "published_at") or datetime.now(timezone.utc).isoformat()
     payload = json.dumps(facts or {"family": "unclassified"}, ensure_ascii=False, sort_keys=True)
     now = datetime.now(timezone.utc).isoformat()
@@ -322,3 +336,118 @@ def record_committed_event(store: Any, article_id: int) -> str:
     event("dedupe","2.2.25 committed event snapshot",channel_id=channel_id,
           article_id=int(article_id),event_id=event_id,relation=match.relation)
     return event_id
+
+
+# 2.3.72: high-confidence source-owned regional events. Do not use a
+# rewritten caption, URL similarity or a shared topic as identity evidence.
+def _regional_source(row):
+    from .monitoring_event_update_237 import clean_event_boilerplate_237
+    source = _v(row, 'raw_text') or _v(row, 'title')
+    source = re.sub(r'(?<=[а-яіїєґ])(?=[А-ЯІЇЄҐ][а-яіїєґ])', ' ', source)
+    return clean_event_boilerplate_237(source).casefold().replace('’', "'").replace('−', '-').replace('–', '-')
+
+
+def _regional_local_day(row):
+    value = _v(row, 'source_published_at')
+    try:
+        dt = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return dt.date() if dt.tzinfo else None
+    except ValueError:
+        return None
+
+
+def _regional_anchor(row):
+    if _v(row, 'channel_id') != '3':
+        return None
+    text, day = _regional_source(row), _regional_local_day(row)
+    if not text or day is None:
+        return None
+    # Do not infer a new service/forecast date from publication time if the
+    # source states a different date, or compare two different schedules.
+    from .monitoring_event_update_237 import _days
+    stated = _days(text)
+    if len(stated) > 1:
+        return None
+    if stated:
+        month, d = next(iter(stated))
+        try:
+            day = day.replace(month=month, day=d)
+        except ValueError:
+            return None
+    if 'ожеледиц' in text and 'температур' in text:
+        wind = re.search(r'([а-яіїєґ-]+)\s+(?:вітер\s*[,;:]?\s*)?(\d{1,2})\s*-\s*(\d{1,2})\s*м\s*/\s*с', text)
+        temp_range = r'(\d{1,2})\s*°?\s*(?:-|до)\s*(\d{1,2})\s*°?\s*(мороз|тепл)'
+        night = re.search(r'(?:вночі|уночі)[^.;]{0,65}?' + temp_range, text)
+        daytime = re.search(r'вдень[^.;]{0,65}?' + temp_range, text)
+        # All three numeric ranges and the wind direction must match. Different
+        # forecast dates or values are not duplicates.
+        if wind and night and daytime:
+            direction = wind.group(1)
+            if re.fullmatch(r'(?:північн|південн|східн|західн)[а-яіїєґ-]*', direction):
+                return ('ice_forecast', day, (wind.groups(), night.groups(), daytime.groups()))
+    if ('дніпрогес' in text and re.search(r'ремонт\w*\s+робіт|ремонтн\w*\s+роб', text)
+            and re.search(r'з\s+лівого\s+на\s+правий\s+берег', text)
+            and 'однією смугою' in text
+            and re.search(r'без обмежень|звичайному режимі', text)
+            and not re.search(r'\d{1,2}[:.]\d{2}|відновил|скасувал|перекрито|змінено', text)):
+        return ('bridge_repair', day, 'left_one_lane_right_open')
+    # A specific pair of defendants and two identical sentences, plus the
+    # shared offense; not "two people in court" or a shared court name.
+    if (re.search(r'підполковник', text) and re.search(r'майстер[- ]сержант', text)
+            and 'виправдовува' in text and 'агрес' in text and 'запорі' in text
+            and re.search(r'1\s*рік\s*та\s*6\s*місяц|1[,.]5\s*рок', text)
+            and re.search(r'(?:майстер[- ]сержант\w*\s*[-:]\s*1\s*рік|майстер[- ]сержанта\s*[-:]\s*на\s*рік)', text)
+            and not re.search(r'апеляці\w*|скасувал\w*|переглян\w*', text)):
+        return ('paired_verdict', day, 'same_ranks_offense_sentences')
+    if ('перш' in text and re.search(r'хвилин\w*\s+після', text)
+            and re.search(r'вчорашн|стався\s+вчора', text)
+            and re.search(r'боді[- ]камер|патрульн\w*\s+поліці', text)
+            and re.search(r'загинула\s+(?:одна\s+)?людина', text)
+            and re.search(r'кілька\s+(?:людей\s+були\s+)?(?:поранен|отримал)', text)):
+        return ('police_aftermath_clip', day, 'previous_day_first_minutes')
+    return None
+
+
+def regional_relation_2372(current, prior):
+    """Only proven same-event repeats; uncertain identities retain old path."""
+    if _v(current, 'channel_id') != '3' or _v(prior, 'channel_id') != '3':
+        return ''
+    if not _regional_local_day(current) or not _regional_local_day(prior):
+        return ''
+    a, b = _date(current), _date(prior)
+    if not a or not b or abs(a - b) > timedelta(hours=24):
+        return ''
+    ca, pa = _regional_anchor(current), _regional_anchor(prior)
+    if ca and ca == pa:
+        left_place, right_place = _location(_v(current, 'raw_text')), _location(_v(prior, 'raw_text'))
+        if ca[0] == 'police_aftermath_clip' and left_place and right_place and left_place != right_place:
+            return ''
+        # Source-provided explicit correction/new conditions must remain eligible.
+        text = _regional_source(current)
+        if _CORRECTION.search(text) or re.search(r'нові умови|зросла кількість|додатково підтверд', text):
+            return ''
+        return 'DUPLICATE'
+    # Exact same short update clause already present in a fuller source.
+    # Require explicit update wording, distinctive phrase and near-time match;
+    # a bare number or casualty total is insufficient.
+    left, right = _regional_source(current), _regional_source(prior)
+    if abs(a - b) <= timedelta(minutes=20) and len(left) <= 110 and len(right) > len(left):
+        clause = re.fullmatch(r'\W*(кількість\s+поранен\w*\s+зросла\s+до\s+\d+\s+людей)[,. ]*(?:[-—]\s*[а-яіїєґ\-]+[.]?)?', left)
+        if clause and clause.group(1) in right and 'запоріжж' in right and a >= b:
+            return 'DUPLICATE'
+    # Official report retold by two outlets: require identical quoted entity,
+    # same authority, and the same distinctive five-word phrase. A new named
+    # locality or a correction must not be silently collapsed.
+    if abs(a - b) <= timedelta(hours=3) and _regional_local_day(current) == _regional_local_day(prior):
+        if all('генштаб' in t and 'запорі' in t for t in (left, right)) and not (_CORRECTION.search(left) or _SEPARATE.search(left)):
+            quoted = lambda t: set(re.findall(r'«([^»]{3,60})»', t))
+            words = lambda t: re.findall(r'[а-яіїєґ0-9]+', t)
+            def phrases(t):
+                w = words(t)
+                return {tuple(w[i:i+5]) for i in range(len(w)-4)}
+            same_quote = quoted(left) & quoted(right)
+            shared = phrases(left) & phrases(right)
+            named = lambda t: set(re.findall(r'(?:населеного пункту|села|міста)\s+([а-яіїєґ-]+)', t))
+            if same_quote and shared and not (named(left) - named(right)):
+                return 'DUPLICATE'
+    return '' 
