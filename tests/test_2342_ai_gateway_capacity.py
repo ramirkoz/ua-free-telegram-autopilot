@@ -43,7 +43,9 @@ def test_real_gateway_admits_three_simultaneous_openrouter_calls(tmp_path, monke
     store = V2Store(tmp_path / "parallel.sqlite3")
     gateway = AIGateway(store)
     cfg = SimpleNamespace(ai_mode="openrouter")
-    slot = legacy_ai.Slot(1, "openrouter", "test/model", "Test route")
+    slot = legacy_ai.Slot(1, "openrouter", "openai/gpt-5.6-luna", "Test route")
+    from telegram_autopilot.v2.openrouter_catalog import OpenRouterModel
+    monkeypatch.setattr(module, "model_catalog", lambda: (OpenRouterModel(slot.model, "Fixture", .0000001, .0000001, 128000, 4, False),))
     monkeypatch.setattr(module, "load_secrets", lambda: cfg)
     monkeypatch.setattr(gateway, "_runtime_slots", lambda cfg: [])
     monkeypatch.setattr(gateway, "_openrouter_task_slots", lambda cfg, **kw: [slot])

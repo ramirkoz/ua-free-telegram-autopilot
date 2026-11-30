@@ -191,7 +191,7 @@ def test_actual_235_editorial_selector_is_calibrated_and_does_not_run_old_value_
             payload = (
                 '{"decision":"publish","source_quote":"Виробники зробили новий продукт із незвичною функцією.","reason":"конкретна нова функція"}'
                 if "НЕЗАЛЕЖНИЙ РЕДАКТОР" in prompt
-                else '{"decision":"publish","fit_score":22,"reason":"цікава ідея","angle":"суть","source_quote":"Виробники зробили новий продукт із незвичною функцією."}'
+                else '{"decision":"publish","fit_score":22,"reason":"цікава ідея","angle":"Новий продукт отримав незвичну функцію","broad":true,"retellable":true,"hook_type":"technology","source_quote":"Виробники зробили новий продукт із незвичною функцією."}'
             )
             if validator: validator(payload)
             return SimpleNamespace(text=payload,provider='mock',model='fixture')
@@ -217,6 +217,6 @@ def test_actual_235_editorial_selector_is_calibrated_and_does_not_run_old_value_
         assert out.decision==Decision.PUBLISH
         # 2.3.23: one source-grounded selector decision; an echoed low score
         # does not send a wanted story to a second vetoing review.
-        assert out.reason.startswith('HUMAN_EDITORIAL_236_PASS')
+        assert out.reason.startswith('VIRALITY_2369_PASS')
         assert len(engine.gateway.prompts)==1
         assert 'COMMERCIAL_READER_RULE_256' not in engine.gateway.prompts[0]

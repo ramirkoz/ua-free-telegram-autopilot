@@ -28,13 +28,19 @@ def _gateway(monkeypatch, mode="openrouter", budget=True):
     usage = []
     gateway.store = SimpleNamespace(record_ai_usage=lambda **kw: usage.append(kw))
     cfg = SimpleNamespace(ai_mode=mode, openrouter_api_key="not-a-real-key")
+    from telegram_autopilot.v2.openrouter_catalog import OpenRouterModel
+    monkeypatch.setattr(routes, "model_catalog", lambda: (
+        OpenRouterModel("openai/gpt-5.6-luna", "A", .0000001, .0000001, 128000, 4, False),
+        OpenRouterModel("openai/gpt-6-luna", "B", .0000002, .0000002, 128000, 4, False),
+        OpenRouterModel("mistralai/mistral-nemo", "Reader", .0000001, .0000001, 128000, 3, False),
+    ))
     monkeypatch.setattr(routes, "load_secrets", lambda: cfg)
     monkeypatch.setattr(gateway, "_runtime_slots", lambda config: [
         Slot(1, "gemini", "gemini-test", "Gemini direct")
     ])
-    monkeypatch.setattr(gateway, "_openrouter_task_slots", lambda *a, **kw: [
-        Slot(21, "openrouter", "or-model-a", "OpenRouter A"),
-        Slot(22, "openrouter", "or-model-b", "OpenRouter B"),
+    monkeypatch.setattr(gateway, "_openrouter_task_slots", lambda *a, **kw: [Slot(23, "openrouter", "mistralai/mistral-nemo", "Reader")] if kw.get("purpose") == "reader_gate" else [
+        Slot(21, "openrouter", "openai/gpt-5.6-luna", "OpenRouter A"),
+        Slot(22, "openrouter", "openai/gpt-6-luna", "OpenRouter B"),
     ])
     monkeypatch.setattr(gateway, "_configured", lambda provider, config: True)
     monkeypatch.setattr(gateway, "_openrouter_budget_status", lambda config: (budget, "budget"))
@@ -72,7 +78,7 @@ def test_2319_bad_openrouter_text_tries_next_openrouter_not_free(monkeypatch):
 
     def generate(slot, cfg, prompt, **kwargs):
         attempted.append(slot.provider + ":" + slot.model)
-        return ("помилка" if slot.model == "or-model-a" else "перевірено",
+        return ("помилка" if slot.model == "openai/gpt-5.6-luna" else "перевірено",
                 slot.model, slot.label, 5, 5, 10)
 
     monkeypatch.setattr(gateway, "_call_slot", generate)
@@ -82,7 +88,7 @@ def test_2319_bad_openrouter_text_tries_next_openrouter_not_free(monkeypatch):
             raise ValueError("Fact Guard: непідтверджений факт")
 
     assert gateway.run("Тест", purpose="writer", validator=validate).provider == "openrouter"
-    assert attempted == ["openrouter:or-model-a", "openrouter:or-model-b"]
+    assert attempted == ["openrouter:openai/gpt-5.6-luna", "openrouter:openai/gpt-6-luna"]
 
 
 def test_2319_both_openrouter_models_fail_qa_without_free_route(monkeypatch):

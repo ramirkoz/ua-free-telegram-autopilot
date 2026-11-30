@@ -244,7 +244,7 @@ def test_2330_calibrated_publish_needs_real_source_quote_without_second_ai_call(
 
     valid = (
         '{"decision":"publish","reason":"Вчені підтвердили нове вимірювання",'
-        '"angle":"Нова модель темної матерії",'
+        '"angle":"Новий вимір гравітації пояснює темну матерію","broad":true,"retellable":true,"hook_type":"research",'
         '"source_quote":"Researchers measured a new gravitational effect in 500 observations."}'
     )
     engine = object.__new__(ed.EditorialEngine)

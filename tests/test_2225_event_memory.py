@@ -24,8 +24,13 @@ class Store:
                 CREATE TABLE articles (
                   id INTEGER PRIMARY KEY,channel_id INTEGER,stage TEXT,
                   title TEXT,raw_text TEXT,source_published_at TEXT,
-                  published_at TEXT,event_key TEXT DEFAULT ''
+                  published_at TEXT,event_key TEXT DEFAULT '',
+                  final_text TEXT DEFAULT '', source_id INTEGER DEFAULT 1,
+                  discovered_at TEXT DEFAULT '', event_summary TEXT DEFAULT '',
+                  decision TEXT DEFAULT 'PUBLISH'
                 );
+                CREATE TABLE sources(id INTEGER PRIMARY KEY, name TEXT);
+                INSERT INTO sources VALUES(1,'fixture');
                 CREATE TABLE publication_delivery_journal(
                   article_id INTEGER,channel_id INTEGER,state TEXT
                 );
@@ -42,8 +47,8 @@ class Store:
     def add(self, article_id, text, *, offset=0, channel=3, receipt="COMMITTED", archived=False):
         when = (datetime.now(timezone.utc)-timedelta(minutes=offset)).isoformat()
         with self.connect() as con:
-            con.execute("INSERT INTO articles VALUES (?,?,?,?,?,?,?,?)",
-                        (article_id,channel,"PUBLISHED",text,text,when,when,""))
+            con.execute("INSERT INTO articles(id,channel_id,stage,title,raw_text,source_published_at,published_at,event_key,final_text,discovered_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (article_id,channel,"PUBLISHED",text,text,when,when,"",text,when))
             if archived:
                 con.execute("INSERT INTO delivery_receipt_archive VALUES (?,?,?)",
                             (article_id,channel,receipt))

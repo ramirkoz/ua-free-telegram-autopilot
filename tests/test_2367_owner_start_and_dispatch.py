@@ -39,7 +39,7 @@ def test_short_complete_dispatch_and_fact_guard():
     c=ChannelConfig(id=3,name='ГРОМАДИ',telegram_chat_id='@test',mode=ChannelMode.MONITORING,policy=ChannelPolicy(target_min_chars=500,target_max_chars=750))
     assert validate_writer_output(a,text,min_chars=500,max_chars=750,regional_dispatch=True)==text
     assert not non_overridable_quality_issues(c,a,text)
-    assert not prepublish_quality_issues(c,a,text)
+    assert "MONITORING_TRANSIENT_TRAFFIC_2368" in prepublish_quality_issues(c,a,text)
     with pytest.raises(ValueError):
         validate_writer_output(a,text,min_chars=500,max_chars=750)
     with pytest.raises(ValueError):

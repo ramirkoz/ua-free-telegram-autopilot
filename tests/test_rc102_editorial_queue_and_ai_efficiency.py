@@ -16,17 +16,17 @@ def _seed(store: V2Store) -> None:
             """INSERT INTO channels(
                    id,name,telegram_chat_id,channel_mode,poll_interval_minutes,max_age_hours,
                    min_publish_interval_minutes,publish_24h,created_at,updated_at
-               ) VALUES(1,'TEST','@test','editorial',15,24,60,0,?,?)""",
+               ) VALUES(4,'TEST','@test','editorial',15,24,60,0,?,?)""",
             (now, now),
         )
         con.execute(
             """INSERT INTO channel_policies(
                    channel_id,purpose,audience,selection_rules,rejection_rules,writing_rules,style_rules,
                    selector_extra_prompt,writer_extra_prompt,updated_at
-               ) VALUES(1,'Tech','Readers','','','','','','',?)""",
+               ) VALUES(4,'Tech','Readers','','','','','','',?)""",
             (now,),
         )
-        con.execute("INSERT INTO sources(id,channel_id,kind,name,url,enabled,priority) VALUES(1,1,'rss','Source','https://example.com/feed',1,50)")
+        con.execute("INSERT INTO sources(id,channel_id,kind,name,url,enabled,priority) VALUES(1,4,'rss','Source','https://example.com/feed',1,50)")
 
 
 def _article(store: V2Store, external_id: str, *, stage: str='WRITTEN', decision: str='REJECT', error: str='') -> int:
@@ -35,7 +35,7 @@ def _article(store: V2Store, external_id: str, *, stage: str='WRITTEN', decision
             """INSERT INTO articles(
                    channel_id,source_id,external_id,title,source_url,canonical_source_url,raw_text,
                    discovered_at,stage,decision,blocked_by,final_text,last_error_code,last_error_detail
-               ) VALUES(1,1,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               ) VALUES(4,1,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 external_id, 'Story', f'https://example.com/{external_id}', f'https://example.com/{external_id}',
                 'Useful source facts', now_iso(), stage, decision, 'MEDIA' if error else 'NONE',
@@ -105,7 +105,7 @@ def test_uncalibrated_generic_editorial_preserves_value_gate(tmp_path):
     _seed(store)
     article_id = _article(store, 'combined', stage='COLLECTED', decision='PENDING')
     article = store.get_article(article_id)
-    channel = store.get_channel(1)
+    channel = store.get_channel(4)
     gateway = _OneShotGateway()
     engine = EditorialEngine(store, gateway)
 
@@ -123,7 +123,7 @@ def test_reject_selector_does_not_require_value_metrics(tmp_path):
     _seed(store)
     article_id = _article(store, 'reject-fast', stage='COLLECTED', decision='PENDING')
     article = store.get_article(article_id)
-    channel = store.get_channel(1)
+    channel = store.get_channel(4)
 
     class RejectGateway(_OneShotGateway):
         def run(self, prompt, **kwargs):

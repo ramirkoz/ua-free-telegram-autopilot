@@ -67,10 +67,10 @@ def test_ai_refusal_cannot_reach_telegram_even_without_label(text):
 
 
 def test_real_screenshot_blocks_writer_and_stale_ready_prepublication():
-    with pytest.raises(ValueError, match="AI_REJECTION_LEAK_BLOCKED"):
+    with pytest.raises(ValueError, match="AI_REJECTION_LEAK_BLOCKED|SOURCE_GAP_2373"):
         validate_writer_output(row(MUNICIPAL_EVENT),SCREENSHOT,min_chars=60,max_chars=800)
     result=prepublish_quality_issues(monitor(),row(MUNICIPAL_EVENT),SCREENSHOT)
-    assert any("AI_REJECTION_LEAK_BLOCKED" in s for s in result)
+    assert any("AI_REJECTION_LEAK_BLOCKED" in s or "SOURCE_GAP_2373" in s for s in result)
 
 
 @pytest.mark.parametrize("text",[

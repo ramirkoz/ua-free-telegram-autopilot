@@ -12,7 +12,7 @@ from telegram_autopilot.v2.ai_cost_2360 import reserve_paid_attempt
 from telegram_autopilot.v2.ai_gateway import AIGateway,GatewayExhausted
 from telegram_autopilot.v2 import ai_gateway as ag
 from telegram_autopilot.v2.publisher import Publisher
-FIX=json.loads((Path(__file__).parent/'fixtures/live_2371_source_controls.json').read_text())
+FIX=json.loads((Path(__file__).parent/'fixtures/live_2371_source_controls.json').read_text(encoding="utf-8"))
 C={i:ChannelConfig(i,n,'',mode=ChannelMode.MONITORING if i==3 else ChannelMode.EDITORIAL,policy=ChannelPolicy(channel_id=i)) for i,n in [(1,'CTRL+UA'),(2,'ПРОДАНО!'),(3,'ГРОМАДИ')]}
 class Tests(unittest.TestCase):
  def test_owner_negatives_actual_source(self):

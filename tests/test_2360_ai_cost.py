@@ -70,7 +70,7 @@ def test_joined_sentences_and_unrelated_negation():
 
 
 def test_price_before_excess_context_within_quality_tier(monkeypatch):
-    rows=(catalog.OpenRouterModel('vendor/expensive','a',.000002,.000003,1000000,4,False),catalog.OpenRouterModel('vendor/efficient','b',.000001,.000001,128000,4,False))
+    rows=(catalog.OpenRouterModel('openai/gpt-6-luna','a',.000001,.000002,1000000,4,False),catalog.OpenRouterModel('openai/gpt-5.6-luna','b',.0000005,.0000005,128000,4,False))
     monkeypatch.setattr(catalog,'model_catalog',lambda **kwargs:rows)
     ids=catalog.candidate_model_ids_for_task(purpose='writer',prompt_chars=6000,max_output_tokens=1100)
-    assert ids[0]=='vendor/efficient'
+    assert ids[0]=='openai/gpt-5.6-luna'

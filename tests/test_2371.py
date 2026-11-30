@@ -15,7 +15,7 @@ from telegram_autopilot.grammar_guard import specific_grammar_risk_2371,needs_gr
 from telegram_autopilot.v2.publisher import Publisher
 from telegram_autopilot.v2.virality_2369 import guidance
 C={i:ChannelConfig(i,n,'',mode=ChannelMode.MONITORING if i==3 else ChannelMode.EDITORIAL,policy=ChannelPolicy(channel_id=i)) for i,n in [(1,'CTRL+UA'),(2,'ПРОДАНО!'),(3,'ГРОМАДИ')]}
-FIX=json.loads((Path(__file__).parent/'fixtures/live_2370.json').read_text())
+FIX=json.loads((Path(__file__).parent/'fixtures/live_2370.json').read_text(encoding="utf-8"))
 
 def control(mid):
  r=next(p for p in FIX if p['primary_message_id']==mid)

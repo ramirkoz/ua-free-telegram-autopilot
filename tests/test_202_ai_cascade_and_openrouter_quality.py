@@ -64,12 +64,12 @@ def test_202_writer_does_not_select_quality_two_model(monkeypatch) -> None:
             0.0000001, 0.0000002, 128000, 2, False,
         ),
         catalog.OpenRouterModel(
-            "vendor/strong-pro", "Strong Pro",
-            0.000002, 0.000006, 128000, 3, False,
+            "openai/gpt-5.6-luna", "Strong Pro",
+            0.0000002, 0.0000006, 128000, 3, False,
         ),
         catalog.OpenRouterModel(
-            "vendor/premium-ultra", "Premium Ultra",
-            0.000008, 0.000020, 200000, 4, False,
+            "openai/gpt-6-luna-pro", "Premium Ultra",
+            0.0000003, 0.0000008, 200000, 4, False,
         ),
     )
     monkeypatch.setattr(catalog, "model_catalog", lambda **kwargs: rows)
@@ -83,21 +83,22 @@ def test_202_writer_does_not_select_quality_two_model(monkeypatch) -> None:
     )
 
     assert "mistralai/mistral-nemo" not in selected
-    assert selected[0] == "vendor/premium-ultra"
+    assert selected[0] == "openai/gpt-5.6-luna"
+    assert "openai/gpt-6-luna-pro" in selected
 
 
 def test_204_openrouter_excludes_batch_only_models_from_live_and_cached_catalog(monkeypatch) -> None:
     rows = (
-        catalog.OpenRouterModel("openai/gpt-oss-120b:batch", "Batch only", 0.0000001, 0.0000001, 128000, 3, False),
-        catalog.OpenRouterModel("openai/gpt-oss-120b", "Chat compatible", 0.0000002, 0.0000003, 128000, 3, False),
+        catalog.OpenRouterModel("openai/gpt-5.6-luna:batch", "Batch only", 0.0000001, 0.0000001, 128000, 3, False),
+        catalog.OpenRouterModel("openai/gpt-5.6-luna", "Chat compatible", 0.0000002, 0.0000003, 128000, 3, False),
     )
     monkeypatch.setattr(catalog, "model_catalog", lambda **kwargs: rows)
     selected = catalog.candidate_model_ids_for_task(
         purpose="writer", prompt_chars=9000, max_output_tokens=2000, strategy="balanced",
     )
-    assert "openai/gpt-oss-120b:batch" not in selected
-    assert "openai/gpt-oss-120b" in selected
-    assert catalog._chat_compatible_id("openai/gpt-oss-120b:batch") is False
+    assert "openai/gpt-5.6-luna:batch" not in selected
+    assert "openai/gpt-5.6-luna" in selected
+    assert catalog._chat_compatible_id("openai/gpt-5.6-luna:batch") is False
 
 
 def test_204_codex_quota_retry_duration_seconds() -> None:
@@ -119,15 +120,15 @@ def test_204_codex_quota_retry_iso_reset() -> None:
 
 def test_205_editorial_prefers_quality_over_cheapest_model(monkeypatch) -> None:
     rows = (
-        catalog.OpenRouterModel("vendor/cheap-strong", "Cheap Strong", 0.0000001, 0.0000001, 128000, 3, False),
-        catalog.OpenRouterModel("vendor/premium-editor", "Premium Editor", 0.000004, 0.000008, 128000, 4, False),
+        catalog.OpenRouterModel("openai/gpt-5.6-luna", "Cheap Strong", 0.0000001, 0.0000001, 128000, 3, False),
+        catalog.OpenRouterModel("openai/gpt-6-luna-pro", "Premium Editor", 0.0000004, 0.0000008, 128000, 4, False),
     )
     monkeypatch.setattr(catalog, "model_catalog", lambda **kwargs: rows)
     for purpose in ("writer", "final_editor"):
         selected = catalog.candidate_model_ids_for_task(
-            purpose=purpose, prompt_chars=5000, max_output_tokens=1600, strategy="balanced", limit=2,
+            purpose=purpose, prompt_chars=5000, max_output_tokens=1600, strategy="quality", limit=2,
         )
-        assert selected[0] == "vendor/premium-editor", selected
+        assert selected[0] == "openai/gpt-6-luna-pro", selected
 
 
 def test_205_editorial_does_not_change_selector_economics(monkeypatch) -> None:

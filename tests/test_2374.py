@@ -11,7 +11,7 @@ from telegram_autopilot.v2.regional_daily_event_231 import regional_daily_facts,
 from telegram_autopilot.v2.regional_photo_2373 import remember,remove_repeated,_daily_group
 from telegram_autopilot.v2.publisher import Publisher,_video_expected
 from telegram_autopilot.v2.media_pipeline import MediaBundle,MediaItem
-FIX=json.loads((Path(__file__).parent/'fixtures/live_2373_source_controls.json').read_text())
+FIX=json.loads((Path(__file__).parent/'fixtures/live_2373_source_controls.json').read_text(encoding="utf-8"))
 def row(i):return dict(FIX[str(i)])
 class Tests2374(unittest.TestCase):
  def test_actual_false_rejection(self):

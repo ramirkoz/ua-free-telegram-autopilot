@@ -11,7 +11,7 @@ from telegram_autopilot.v2.regional_photo_2373 import remember,remove_repeated
 from telegram_autopilot.v2.editorial import EditorialEngine
 from telegram_autopilot.v2.domain import ChannelConfig,ChannelMode,ChannelPolicy,Decision
 from telegram_autopilot.v2.cost_quality_232 import retry_instruction_2370
-FIX=json.loads((Path(__file__).parent/'fixtures/live_2372_source_controls.json').read_text())
+FIX=json.loads((Path(__file__).parent/'fixtures/live_2372_source_controls.json').read_text(encoding="utf-8"))
 def row(i): return dict(FIX[str(i)])
 ORDER=[119054,119072,119084,119083,119101,119124,119151,119150]
 class Tests(unittest.TestCase):
