@@ -2282,6 +2282,12 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
         return False, "below_editorial_value", score
 
     def write(self, channel: ChannelConfig, article: Any, selection: EditorialOutcome) -> EditorialOutcome:
+        from .compilation_2375 import compilation_reason
+        if reason := compilation_reason(article):
+            return EditorialOutcome(Decision.REJECT, reason=reason)
+        if channel.mode == ChannelMode.MONITORING and channel.id == 3:
+            if reason := owner_source_reason_2368(channel, article):
+                return EditorialOutcome(Decision.REJECT, reason=reason)
         # Also protect cached/reused selection paths, before any paid writer.
         if channel.mode == ChannelMode.MONITORING:
             from .editorial_hard_floor import source_aerial_reason
@@ -2498,7 +2504,8 @@ SOURCE:
                     schedule_digest_instruction_2314(_v(article, 'raw_text', '')),
                     'PROTECTED ACTIONABLE FACTS: ' + protected))
         from .source_gap_2373 import GUIDANCE
-        prompt = compact_prompt(prompt + "\n" + GUIDANCE)
+        from .science_reader_clarity_243 import ACRONYM_GUIDANCE_2375
+        prompt = compact_prompt(prompt + "\n" + GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else ""))
         from .ai_cost_2360 import prompt_shape_2363
         event("editorial", "editorial prompt shape 2363", channel_id=channel.id,
               article_id=int(_v(article, "id", 0) or 0), **prompt_shape_2363(prompt))
@@ -2880,7 +2887,8 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
                     schedule_row_guidance_2366(_v(article, 'raw_text', '')) if channel.mode == ChannelMode.MONITORING else '',
                     schedule_digest_instruction_2314(_v(article, 'raw_text', ''))))
         from .source_gap_2373 import GUIDANCE
-        prompt = compact_prompt(prompt + "\n" + GUIDANCE)
+        from .science_reader_clarity_243 import ACRONYM_GUIDANCE_2375
+        prompt = compact_prompt(prompt + "\n" + GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else ""))
         from .ai_cost_2360 import prompt_shape_2363
         event("editorial", "editorial prompt shape 2363", channel_id=channel.id,
               article_id=int(_v(article, "id", 0) or 0), **prompt_shape_2363(prompt))

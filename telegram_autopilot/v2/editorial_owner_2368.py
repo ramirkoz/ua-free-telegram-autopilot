@@ -65,9 +65,13 @@ def regional_source_reason(article: Any) -> str:
 
 
 def source_reason(channel: Any, article: Any) -> str:
+    from .compilation_2375 import compilation_reason
+    if reason := compilation_reason(article):
+        return reason
     r = role(channel)
     if r == 'regional':
-        return regional_source_reason(article)
+        from .regional_integrity_2376 import source_reason as integrity_reason
+        return regional_source_reason(article) or integrity_reason(article)
     if r == 'creative':
         title = field(article, 'title')
         if re.search(r'(?i)\b(?:suitcase|luggage|carry-on)\b', title) and re.search(r'(?i)swap a wheel|replaceable wheels|interchangeable wheels', title) and not re.search(r'(?i)robot|autonomous|self-driving|wheelchair|world first|new material', title):
@@ -93,11 +97,13 @@ def selector_guidance(channel: Any) -> str:
     if role(channel) in ('science', 'creative'):
         from .virality_2369 import guidance
         return guidance(channel)
+    from .compilation_2375 import GUIDANCE
+    from .regional_integrity_2376 import GUIDANCE as REGIONAL_GUIDANCE
     return {
         'science': 'ПРІОРИТЕТ 2.3.68 CTRL+UA: тематична відповідність НЕ достатня. REJECT вузькі технічні розбори несправностей, схеми паяння, ремонт, налаштування, програмні інструкції без справді нової значущої технології або наукового результату. Навіть якісний матеріал для фахівців не є новиною для широкої аудиторії. Для PUBLISH причина й доказ мають назвати конкретну новизну та інтерес для звичайного читача. Не відсікай справжню складну науку.',
         'creative': 'ПРІОРИТЕТ 2.3.68 ПРОДАНО!: оригінальний візуальний дизайн, новинка з цікавою формою, матеріалами, кольоровим рішенням або колаборацією самі по собі є достатньою редакційною цінністю. Не вимагай технічного прориву, продажів або вірусності. Ціна та дата виходу є корисними фактами, НЕ причиною для REJECT. Відхиляй лише рутинні рекламні оголошення та каталоги без цікавої ідеї.',
         'regional': 'ПРІОРИТЕТ 2.3.68 ГРОМАДИ: не служба онлайн-сповіщень. REJECT тривоги, відбої, поточний рух повітряних загроз, затори, оперативне перекриття/відновлення руху та інші хвилинні статуси навіть від офіційного джерела. REJECT усі новинні дайджести/підсумки дня чи тижня; не виділяй з них окремі новини. Не плутай з первинним офіційним звітом про підтверджені наслідки однієї події. REJECT фото без події, зокрема фото погоди з типовим закликом до обережності без підтверджених значущих наслідків або конкретних практичних обмежень. REJECT нагадування без нових фактів, протокольні заходи без результату та повідомлення про давні події без нового результату; дата публікації не є датою події. Приймай підтверджені наслідки, рішення, послуги, чинні графіки й планові зміни маршрутів. Одне повне речення достатньо.'
-    }.get(role(channel), '')
+    }.get(role(channel), '') + ('\n' + GUIDANCE + '\n' + REGIONAL_GUIDANCE if role(channel) == 'regional' else '')
 
 
 def copy_guidance(channel: Any) -> str:
@@ -125,5 +131,6 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
             return ('CREATIVE_CONFIRMED_PRICE_MISSING_2368: збережи точну підтверджену ціну USD',)
     if role(channel) == 'regional':
         from .numeric_schedule_2313 import schedule_row_issues_2368
-        return schedule_row_issues_2368(field(article,'raw_text'), text)
+        from .regional_integrity_2376 import copy_issues as integrity_issues
+        return (*schedule_row_issues_2368(field(article,'raw_text'), text), *integrity_issues(article, text))
     return ()

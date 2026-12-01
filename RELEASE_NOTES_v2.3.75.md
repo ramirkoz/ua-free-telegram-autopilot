@@ -1,0 +1,7 @@
+# Autopilot 2.3.75 — source genre and semantic identity repair
+
+Base: verified operator 2.3.74, official main 2.3.74.
+- Source-only absolute owner policy against compilations/listicles: deterministic genre markers, explicit guidance in selectors, before semantic dedupe / paid AI and final READY guard. Real #119589 rejected independently of duplicate detection. Single-event facts/conditions remain allowed. Marker coverage is tested, not a mathematical guarantee for arbitrary headlines.
+- Commercial event fingerprint requires shared actor evidence in both source headlines, stronger salient overlap and meaningful objects; common calendar, boilerplate and filler terms excluded from entity anchors. Actual false duplicate pairs 119598/118410, 119619/117095, 119589/118410 no longer match tested fingerprint and validated cluster lanes. Genuine duplicate controls pass. No historical replay.
+- Science acronym first-mention explanation, no repeated explanation after a valid first mention; targeted retry guidance and repeated acronym failure class. No facts invented or QA waived.
+- 103 targeted pytest cases passed (Linux, from official 2.3.74 source tree plus changed modules); full native Windows/CI and live economy/publication acceptance pending. Cross-post regional fragment composition and general original-video retrieval remain P1; not changed. No provider/budget/cadence/settings/receipt changes.

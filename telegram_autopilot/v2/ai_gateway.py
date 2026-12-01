@@ -300,6 +300,8 @@ def _failure_meta(exc: Exception) -> tuple[ProviderState, int, str]:
 def _rc111_qa_signature(error: Exception) -> str:
     """Collapse deterministic QA messages into stable failure classes."""
     low=str(error or "").casefold()
+    if "science_reader_acronym" in low:
+        return "unexplained_acronym"
     if "понад жорсткий ліміт" in low or "надто довго" in low:
         return "length"
     if "незавершене речення або обірваний текст" in low or "останнє речення обірване" in low:

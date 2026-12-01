@@ -159,6 +159,12 @@ def _refresh_layout(old_value: str, new_value: str) -> str:
     recovery = old.get("media_recovery")
     if isinstance(recovery, dict) and recovery and "media_recovery" not in new:
         new["media_recovery"] = recovery
+    # Original fragment association is immutable like the raw source identity.
+    if isinstance(old.get("regional_fragments_2376"), dict):
+        new["regional_fragments_2376"] = old["regional_fragments_2376"]
+    linked = old.get("explicit_linked_article_253")
+    if isinstance(linked, dict) and linked.get("identity_check") == "dated_regional_transport_with_new_route_action_2376":
+        new["explicit_linked_article_253"] = linked
     return json.dumps(new, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -2193,7 +2199,18 @@ class V2Store:
                                 or (prior_error in {"MEDIA_REQUIRED","MEDIA_MISSING_AFTER_INGEST","MEDIA_DOWNLOAD_FAILED","VIDEO_SOURCE_UNAVAILABLE"} and genuinely_new_media)
                             )
                             clear_flag = 1 if clear_media_block else 0
-                            if stage == str(Stage.READY):
+                            # These source texts include verified context not available
+                            # in a later single-widget refresh. Keep the originally
+                            # admitted source evidence; media refresh remains separate.
+                            try:
+                                old_layout = json.loads(str(row["article_layout_json"] or "{}"))
+                                if not isinstance(old_layout, dict): old_layout = {}
+                            except (ValueError, TypeError):
+                                old_layout = {}
+                            fragment = old_layout.get("regional_fragments_2376") or {}
+                            linked = old_layout.get("explicit_linked_article_253") or {}
+                            frozen_2376 = (isinstance(fragment, dict) and fragment.get("role") == "anchor") or (isinstance(linked, dict) and linked.get("identity_check") == "dated_regional_transport_with_new_route_action_2376")
+                            if stage == str(Stage.READY) or frozen_2376:
                                 con.execute(
                                     "UPDATE articles SET media_json=?,article_layout_json=?,blocked_by=CASE WHEN blocked_by='MEDIA' AND ?=1 THEN 'NONE' ELSE blocked_by END,last_error_code=CASE WHEN blocked_by='MEDIA' AND ?=1 THEN '' ELSE last_error_code END,last_error_detail=CASE WHEN blocked_by='MEDIA' AND ?=1 THEN '' ELSE last_error_detail END,next_retry_at=CASE WHEN blocked_by='MEDIA' AND ?=1 THEN '' ELSE next_retry_at END WHERE id=?",
                                     (refreshed_media,refreshed_layout,clear_flag,clear_flag,clear_flag,clear_flag,aid),
@@ -2263,6 +2280,7 @@ class V2Store:
                 args: list[int] = []
                 channel_sql=""
                 freshness_mode=False
+                severe_ctrl_pressure=False
                 if channel_id is not None:
                     channel_sql=" AND j.channel_id=?"
                     args.append(int(channel_id))
@@ -2292,6 +2310,8 @@ class V2Store:
                             max_age_hours=int(settings["max_age_hours"] or 24),
                         )
                         freshness_mode=bool(estimate["overloaded"])
+                        severe_ctrl_pressure = (int(channel_id) == 1 and freshness_mode and
+                            pending > 4 * int(estimate["publish_slots_before_ttl_estimate"]))
                 # julianday() handles ISO timestamps with offsets. Invalid
                 # legacy RFC-style dates are normalized during TTL maintenance;
                 # while pending, fall back to a parseable discovery time rather
@@ -2312,6 +2332,11 @@ class V2Store:
                           f"WHEN {age}<6 THEN 0 WHEN {age}<12 THEN 1 "
                           f"WHEN {age}<18 THEN 2 WHEN {age}<24 THEN 3 "
                           f"ELSE 4 END")
+                    if severe_ctrl_pressure:
+                        # 2.3.76: tighter freshness ordering in severe CTRL
+                        # overload, never expire/drop a job or change cadence.
+                        tier = (f"CASE WHEN {source_time}<=0 THEN 12 "
+                                f"WHEN {age}>=24 THEN 12 ELSE MAX(0,CAST({age}/2 AS INTEGER)) END")
                     # 2.3.16: prefer plausible reader-interest headlines *within*
                     # the existing six-hour freshness tier. This is only a
                     # work-order hint, never a publication or safety verdict.

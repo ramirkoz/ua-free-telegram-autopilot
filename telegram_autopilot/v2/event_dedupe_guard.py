@@ -43,6 +43,10 @@ _ENTITY_STOP = {
     "provides", "real", "really", "said", "several", "show", "showing", "some", "still", "tech", "terms",
     "than", "their", "them", "there", "they", "told", "traditional", "true", "used", "very", "want", "well",
     "were", "where", "would",
+    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "what", "people", "feeling", "when", "which", "who", "why", "how", "actually", "read", "email", "share", "related", "posts",
+    "home", "view", "account", "preferred", "exclusive", "follow", "result", "reading", "time", "about", "recent", "subscribe",
 }
 
 _SCIENTIFIC_CONTEXT = (
@@ -558,7 +562,7 @@ def event_fingerprint_same_event(
         # become a product object or a distinctive event identity.
         "here", "without", "there", "your", "ours", "these", "those",
         "much", "many", "some", "things", "after", "before", "inside",
-        "read", "click", "more", "subscribe", "continue",
+        "read", "click", "more", "subscribe", "continue", "around", "actually", "people", "feeling", "november", "when", "which", "who", "why", "how",
     }
     a_words = _title_words(current) - generic_headline
     b_words = _title_words(candidate) - generic_headline
@@ -640,8 +644,11 @@ def event_fingerprint_same_event(
     if commercial_profile and not same_source and shared_entities:
         # An HTML navigation token ('here') is not a named commercial actor.
         # Shared connective words ('without') are not a concrete product object.
+        # Require actor evidence in BOTH original headlines, not a shared byline, date,
+        # boilerplate or a capitalized word occurring only somewhere in the page.
+        headline_entities = _entity_tokens(str(_value(current, "title", ""))) & _entity_tokens(str(_value(candidate, "title", "")))
         valid_entities = {
-            name for name in shared_entities
+            name for name in shared_entities & headline_entities
             if name.casefold() not in {
                 "here", "without", "there", "news", "email", "author",
                 "facebook", "twitter", "instagram", "subscribe", "contact",
@@ -653,11 +660,13 @@ def event_fingerprint_same_event(
         objects = {word for word in common_headline if len(word) >= 3 and word.casefold() not in named}
         # Ignore generic commercial-story vocabulary, not the actor/object.
         objects -= {"brand", "brands", "campaign", "marketing", "advertising", "launch", "launches", "news", "new", "makes", "drops"}
+        objects = {w for w in objects if w not in _ENTITY_STOP and not _is_generic_identity_term(w)}
         source_tokens = set(_concept_sequence(str(_value(current, "raw_text", "") or "")[:2200]))
         candidate_tokens = set(_concept_sequence(str(_value(candidate, "raw_text", "") or "")[:2200]))
         common_facts = (source_tokens & candidate_tokens) - {w.casefold() for w in common_headline} - named
         if (
             valid_entities and objects and len(common_facts) >= 4 and len(salient_shared) >= 6
+            and salient_containment >= 0.22
             and (len(salient_long_shared) >= 3 or len(common_facts) >= 7)
         ):
             return True, (
@@ -1039,6 +1048,9 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
         best_strength = -1.0
         best_summary = ""
         for candidate in candidates:
+            from .compilation_2375 import compilation_reason
+            if compilation_reason(candidate):
+                continue
             # 2.3.53: unpublished/rejected/short material cannot act as a
             # same-event winner. Published receipts remain valid history.
             # Prefer a materially richer currently eligible source over an
@@ -1065,6 +1077,10 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
                 update_reason = material_monitoring_update_237(current, candidate)
                 if update_reason:
                     continue
+                if channel_id == 3 and str(candidate["stage"]) in {"READY", "PUBLISHED"} and str(candidate["decision"]) == "PUBLISH":
+                    from .regional_integrity_2376 import study_duplicate
+                    if study_duplicate(current, candidate):
+                        return DedupeResult("DUPLICATE", int(candidate["id"]), "2376 source-confirmed study recap")
             # Material new confirmed aggregate facts are updates, not same
             # event replays; skip older-family fuzzy matcher for this pair.
             from .regional_daily_event_231 import regional_daily_relation
@@ -1141,6 +1157,19 @@ class SemanticGuardedPublisher(_BaseSemanticGuardedPublisher):
         if article is not None:
             channel = self.store.get_channel(int(article["channel_id"]))
             if channel is not None:
+                from .compilation_2375 import compilation_reason
+                veto_2375 = compilation_reason(article)
+                if not veto_2375 and channel.id == 3 and channel.mode == ChannelMode.MONITORING:
+                    from .regional_integrity_2376 import source_reason
+                    veto_2375 = source_reason(article)
+                if (veto_2375 and str(article["stage"]) == str(Stage.READY)
+                        and str(article["decision"]) == str(Decision.PUBLISH)
+                        and not self.store.delivery_journal(article_id)
+                        and self.store.publication_guard(article_id)[0]):
+                    self.store.reject_editorial_article(article_id, veto_2375)
+                    event("editorial", "source rejected before publication dedupe 2375/2376",
+                          channel_id=int(article["channel_id"]), article_id=article_id, reason=veto_2375)
+                    return veto_2375
                 from .monitoring_live_now import live_now_exclusion
                 veto = live_now_exclusion(channel, article)
                 if veto:

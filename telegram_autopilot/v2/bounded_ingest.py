@@ -331,7 +331,11 @@ class BoundedStrictIngestService(StrictIngestService):
                         str(source_checkpoints.get(str(source.id), "")),
                     ):
                         continue
-                    if not teaser_page_target(item):
+                    regional_transport = False
+                    if channel_id == 3 and runtime_started_at:
+                        from .regional_integrity_2376 import transport_target
+                        regional_transport = bool(transport_target(item))
+                    if not (teaser_page_target(item, regional_transport=True) if regional_transport else teaser_page_target(item)):
                         continue
                     # Existing or duplicate post: never fetch linked pages again.
                     if self._existing_reason(
@@ -342,7 +346,7 @@ class BoundedStrictIngestService(StrictIngestService):
                         if not linked_teaser_tokens[0]:
                             break
                         linked_teaser_tokens[0] -= 1
-                    _, outcome = hydrate_linked_teaser(item)
+                    _, outcome = (hydrate_linked_teaser(item, regional_transport=True) if regional_transport else hydrate_linked_teaser(item))
                     event(
                         "ingest", "bounded external teaser detail hydration",
                         channel_id=channel_id, source_id=source.id,
@@ -374,6 +378,27 @@ class BoundedStrictIngestService(StrictIngestService):
             source_added = 0
             owner_filtered_2368 = 0
             from .editorial_owner_2368 import source_reason
+            if channel_id == 3 and source.kind == "telegram" and runtime_started_at:
+                from .regional_integrity_2376 import stitch_fresh, fragment_meta, recover_component
+                def eligible_2376(item):
+                    return not strict_runtime_source_rejection_2367(
+                        str(item.published_at or ""), runtime_started_at,
+                        str(source_checkpoints.get(str(source.id), "")),
+                        rolling_window_hours=editorial_rolling_hours,
+                    ) and not source_reason(cfg, item)
+                def known_2376(item):
+                    return bool(self._existing_reason(channel_id, source.id, item.external_id, item.url))
+                def lookup_2376(ids):
+                    with self.store.connect() as con:
+                        return con.execute("SELECT external_id,article_layout_json FROM articles WHERE channel_id=? AND source_id=? AND external_id IN (?,?)", (channel_id,source.id,*ids)).fetchall()
+                items = [recover_component(item, lookup_2376) if eligible_2376(item) and not known_2376(item) else item for item in items]
+                items = stitch_fresh(items, eligible=eligible_2376, known=known_2376)
+                for item in items:
+                    meta = fragment_meta(item)
+                    if meta.get("role") == "anchor":
+                        event("ingest", "regional source fragments stitched 2376", channel_id=channel_id,
+                              source_id=source.id, anchor=meta["anchor"], component=meta["component"],
+                              reason=meta["reason"], media_owner=meta["media_owner"])
             for item in items:
                 stale_reason = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
