@@ -14,17 +14,36 @@ _LIST = re.compile(r"(?iu)^\s*[^\w]*?(?:(?:the|our|these|top)\s+)?\d{1,3}\s+(?:g
 _LIST_INTRO = re.compile(r"(?iu)\b(?:we(?:'ve|’ve| have)\s+(?:rounded\s+up|compiled|picked|selected)|(?:our|these)\s+(?:\w+\s+)?(?:picks|favorites|favourites)|here\s+are\s+(?:the\s+)?\d+\s+(?:best|top|ways|things|ideas)|(?:зібрали|відібрали|підготували)\s+(?:для\s+вас\s+)?(?:добірк\w*|підбірк\w*|топ|\d+\s+(?:найкращ\w*|товар\w*|порад\w*)))\b")
 _HEADING = re.compile(r"(?m)^\s*(\d{1,2})[.)]\s+[^\n]{3,120}$")
 
+# A ranked headline can report the measured results of one original paper.
+# Require positive source evidence, not just the word "research"; explicit
+# roundups and shopping/list structure always override this narrow exception.
+_STUDY_TITLE = re.compile(r"(?iu)\b(?:from (?:a |one )?new (?:research|study|paper)|(?:in|from) (?:a|one) (?:new |single )?(?:study|paper|experiment))\b")
+_STUDY_ACTION = re.compile(r"(?iu)\b(?:engineers|researchers|scientists|the team)\s+(?:proposed|developed|tested|compared|measured|demonstrated|discovered)\b")
+_STUDY_MEASUREMENT = re.compile(r"(?iu)\b(?:a|one|the) (?:new |single )?(?:paper|study|experiment)\s+(?:reports?|reported|found|finds|shows?|showed|measured|compared|demonstrated)\b[^.!?\n]{0,180}\b(?:measurements?|results?|mechanisms?|efficiency|performance|data|findings?)\b")
+_SHOPPING = re.compile(r"(?iu)\b(?:affiliate|commission|shopping|buy now|shop now|to buy|best overall|best budget|best value|how we (?:selected|tested)|our selections|our recommendations|multiple studies|several studies|different studies|research roundup|literature review)\b")
+
+def _single_measured_study(title, raw, nums):
+    lead = raw[:4500]
+    return (bool(_STUDY_TITLE.search(title) and _STUDY_ACTION.search(lead)
+                 and _STUDY_MEASUREMENT.search(lead))
+            and not _SHOPPING.search(title + "\n" + lead)
+            and not _LIST_INTRO.search(lead)
+            and not _EXPLICIT.search(lead)
+            and not {1, 2, 3}.issubset(nums))
+
 # A source describing a ranking *result* or a single scientific finding with
 # numbered outcomes isn't itself a ranked roundup. No blanket 'list' keyword.
 def compilation_reason(row):
     title=field(row,"title").strip()[:1000]
     raw=field(row,"raw_text")
-    if _EXPLICIT.search(title) or _RANKED.search(title):
+    lead=raw[:1800]
+    nums={int(m.group(1)) for m in _HEADING.finditer(raw[:16000])}
+    if _EXPLICIT.search(title):
+        return REASON
+    if _RANKED.search(title) and not _single_measured_study(title, raw, nums):
         return REASON
     if _LIST.search(title) and not re.search(r"(?iu)\b(?:photos? (?:show|reveal|capture)|фото\s+(?:показують|зафіксували)|(?:games?|products?|gadgets?|товар\w*|ігор)\s+(?:were|are|have been|won|recalled|banned|відкликали|заборонили))\b", title):
         return REASON
-    lead=raw[:1800]
-    nums={int(m.group(1)) for m in _HEADING.finditer(raw[:16000])}
     if (_LIST_INTRO.search(lead) or re.search(r"(?iu)\b(?:the best|our favorite|our favourite|найкращ\w*|найцікав\w*)\b", title)) and {1,2,3}.issubset(nums):
         return REASON
     return ""

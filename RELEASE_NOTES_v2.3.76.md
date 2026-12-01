@@ -14,3 +14,6 @@ Portable candidate. Base: verified operator 2.3.75 ZIP SHA256 d4cbb4984b85596217
 
 ## Installation
 Stop existing application normally, back up Data, extract clean version to a separate folder, copy Data from current operator version under existing upgrade procedure. Start executable from new folder. Do not start both instances. Preserve old folder for rollback. No replay of old READY/rejected news. Official GitHub and ProductVault synchronization separate from portable candidate.
+
+## Official release consolidation
+- Full CI revealed three superseded rejection-reason assertions and one false positive for a ranked headline describing a single original measured study. Preserve the original positive study test, require explicit paper/measurement evidence and absence of roundup/shopping signals; all independent editorial and publication gates remain. Update only the stale shared-gate diagnostic expectations, retaining the old direct science gate assertions. Add positive and negative regression controls. This small source correction is present in the official candidate, not in the previously installed operator ZIP. No operator reinstall or settings changes.

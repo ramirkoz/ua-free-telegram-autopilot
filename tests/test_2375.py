@@ -46,3 +46,25 @@ def test_acronym_once_and_retry_hint():
  assert 'SCIENCE_READER_ACRONYM' in issue
  assert _rc111_qa_signature(ValueError(issue))=='unexplained_acronym'
  assert retry_instruction_2370(ValueError(issue))
+
+@pytest.mark.parametrize("body", [
+    "Engineers proposed six new electrochemical designs. A paper reports lab measurements.",
+    "Researchers tested six prototypes. The study reports performance measurements.",
+])
+def test_ranked_title_single_original_measured_study(body):
+    a={"title":"The 6 Best Battery Designs from New Research","raw_text":body}
+    assert compilation_reason(a)==""
+    assert not source_reason(C[1],a)
+    assert not hard_editorial_reject(C[1],a)
+
+@pytest.mark.parametrize("body", [
+    "New research suggests these are the best batteries.",
+    "Engineers proposed six new electrochemical designs. A paper reports lab measurements. Our picks: Best Overall A.",
+    "Engineers proposed six new electrochemical designs. A paper reports lab measurements. We may earn affiliate commission.",
+    "Engineers proposed six new electrochemical designs. A paper reports lab measurements. Several studies contributed.",
+    "Engineers proposed six new electrochemical designs. A paper reports lab measurements.\n1. Design A\n2. Design B\n3. Design C",
+])
+def test_ranked_title_research_mention_does_not_exempt_roundup(body):
+    a={"title":"The 6 Best Battery Designs from New Research","raw_text":body}
+    assert compilation_reason(a)==REASON
+    assert hard_editorial_reject(C[1],a)==REASON

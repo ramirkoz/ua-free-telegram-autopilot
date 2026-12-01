@@ -48,7 +48,8 @@ CRE = ChannelConfig(id=2,name="ПРОДАНО!",telegram_chat_id="-1002",mode=Ch
 ])
 def test_source_and_old_ready_owner_red_science_rejected(post,reason):
     assert editorial_source_topic_reason_2319(SCI,post)==reason
-    assert hard_editorial_reject(SCI,post,"Old READY story") == reason
+    expected = "EDITORIAL_NO_COMPILATIONS_2375" if reason == "SCIENCE_ROUTINE_BATTERY_TIPS_235" else reason
+    assert hard_editorial_reject(SCI,post,"Old READY story") == expected
     ed=object.__new__(EditorialEngine)
     assert ed.select(SCI,post).decision == Decision.REJECT
 
