@@ -52,6 +52,9 @@ class BoundedTelemetryPump:
         self._last_mode: dict[str, str] = {}
         self._last_attempt: dict[str, str] = {}
         self._last_served: dict[str, float] = {}
+        self._inflight_name = ""
+        self._inflight_seq = 0
+        self._inflight_started = 0.0
 
     def start(self) -> None:
         with self._lock:
@@ -101,6 +104,7 @@ class BoundedTelemetryPump:
             seq, data = self._pending.pop(name)
             self._last_served[name] = now
             self._last_attempt[name] = _stamp()
+            self._inflight_name, self._inflight_seq, self._inflight_started = name, seq, now
             return name, seq, data
 
     def _loop(self) -> None:
@@ -147,6 +151,9 @@ class BoundedTelemetryPump:
                     self._last_error.pop(name, None)
                     self._failures[name] = 0
                     self._next_due[name] = 0.0
+            finally:
+                with self._lock:
+                    self._inflight_name, self._inflight_seq, self._inflight_started = "", 0, 0.0
 
     def status(self) -> dict[str, object]:
         with self._lock:
@@ -156,6 +163,10 @@ class BoundedTelemetryPump:
                 "thread_alive": bool(thread and thread.is_alive()),
                 "pending_files": list(self._pending),
                 "pending_count": len(self._pending),
+                "inflight_file": self._inflight_name,
+                "inflight_sequence": self._inflight_seq,
+                "inflight_seconds": round(max(0.0,time.monotonic()-self._inflight_started),1) if self._inflight_name else 0.0,
+                "undelivered_sequence_delta": {n:max(0, self._submitted.get(n,0)-self._delivered.get(n,0)) for n in TELEMETRY_NAMES},
                 "submitted": dict(self._submitted),
                 "delivered": dict(self._delivered),
                 "last_ok": dict(self._last_ok),

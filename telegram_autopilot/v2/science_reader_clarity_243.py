@@ -54,9 +54,10 @@ def science_plain_language_issue(text: str) -> str:
         )
     # Opaque Latin acronyms are not self-explanatory to general readers.
     # Familiar names stay; niche methods require a plain role on first mention.
+    explained = set()
     for match in _ACRONYM.finditer(body):
         acronym = match.group(1)
-        if acronym in _FAMILIAR:
+        if acronym in _FAMILIAR or acronym in explained:
             continue
         explanation = body[match.end():match.end() + 140]
         if not _SIMPLE_EXPLANATION.search(explanation):
@@ -65,4 +66,11 @@ def science_plain_language_issue(text: str) -> str:
                 " без пояснення зрозумілою мовою. Поясни його функцію "
                 "лише за SOURCE або прибери назву."
             )
+        explained.add(acronym)
     return ""
+
+
+ACRONYM_GUIDANCE_2375 = ("На першій згадці кожного незнайомого латинського скорочення дай коротке пояснення українською в дужках, лише за SOURCE. "
+    "Наприклад, якщо джерело пояснює призначення NAND, CVE або SPARC, передай його простими словами. "
+    "Не вигадуй розшифрування; якщо назва необов’язкова, використовуй підтверджений опис без скорочення. "
+    "Не вилучай істотний ідентифікатор, якщо це змінить факт.")

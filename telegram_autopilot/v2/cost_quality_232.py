@@ -87,7 +87,9 @@ def civic_guidance_not_live_alert(source: str) -> bool:
 def retry_instruction_2370(error: Exception) -> str:
     """One bounded class-specific correction, no new facts or discarded QA."""
     reason = str(error or '').casefold()
-    if 'source_gap_2373' in reason:
+    if 'science_reader_acronym' in reason:
+        hint = 'Поясни конкретне незнайоме скорочення на першій згадці короткою українською фразою в дужках, лише за SOURCE. Якщо необов’язкове, прибери його без зміни фактів. Не вигадуй розшифрування.'
+    elif 'source_gap_2373' in reason:
         hint = 'Прибери службові фрази про відсутність деталей; збережи підтверджені факти, природну мову та чинний обсяг. Не вигадуй подробиць.'
     elif 'unit_conflict_2373' in reason:
         hint = 'Не повторюй суперечливе зіставлення одиниць із джерела. Збережи лише однозначно підтверджену інформацію без нового перерахунку.'

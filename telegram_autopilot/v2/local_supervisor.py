@@ -311,11 +311,26 @@ class LocalOnlyProductionSupervisorService(TelemetryProductionSupervisorService)
     def evaluate(self, snapshot: dict[str, Any], cfg: SupervisorConfig | None = None) -> list[Incident]:
         # Runtime/database/AI/queue/media and passive telemetry health all matter.
         # There is no agent-specific incident path because AgentFeed is absent.
-        return [
+        incidents = [
             incident
             for incident in super().evaluate(snapshot, cfg)
             if str(incident.code) not in _REMOTE_ONLY_INCIDENTS
         ]
+        pump = dict((snapshot.get("transport") or {}).get("outbound_pump") or {})
+        if snapshot.get("expected_running") or snapshot.get("runtime_running"):
+            # A slow upload of another file must not mask a stale status file.
+            last_ok = (pump.get("last_ok") or {}).get("status.json")
+            age = self._age_seconds(str(last_ok or ""))
+            lag = int((pump.get("undelivered_sequence_delta") or {}).get("status.json",0))
+            inflight = float(pump.get("inflight_seconds") or 0)
+            stale = (lag > 0 and (age is None or age >= self.STALE_SECONDS)) or inflight >= 120
+            elapsed = self._condition_elapsed("TELEMETRY_STATUS_LAG_2376", stale, time.time())
+            if stale and elapsed >= 60:
+                incidents.append(Incident("WARNING", "TELEMETRY_STATUS_LAG_2376",
+                    "Затримка доставки status.json",
+                    f"status_ack_age={age}; sequence_delta={lag}; inflight={pump.get('inflight_file') or 'none'}; inflight_seconds={inflight}; "
+                    "local upload acknowledgement is not remote readback"))
+        return incidents
 
     def _schedule_operator_snapshot_if_due(self) -> None:
         """Background-only exporter; never delay publishing or fast telemetry."""

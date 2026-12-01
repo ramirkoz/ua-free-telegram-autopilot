@@ -22,12 +22,15 @@ _END_PUNCT = ".,;!?)»"
 _TEXT_LIMIT = 5200
 
 
-def teaser_page_target(item: CollectedArticle) -> str:
+def teaser_page_target(item: CollectedArticle, *, regional_transport: bool = False) -> str:
     """A single explicit HTTPS link, never a guessed related/preview URL."""
-    if not source_completeness_issue(item):
-        return ""
     raw = str(item.raw_text or "")
-    matches = _EXPLICIT_TARGET.findall(raw)
+    matches = _EXPLICIT_TARGET.findall(raw) if source_completeness_issue(item) else []
+    if regional_transport:
+        from .regional_integrity_2376 import transport_target
+        target = transport_target(item)
+        if target:
+            matches = [target]
     if len(matches) != 1:
         return ""
     url = matches[0].rstrip(_END_PUNCT)
@@ -77,6 +80,7 @@ def hydrate_linked_teaser(
     item: CollectedArticle,
     *,
     fetcher=fetch_url,
+    regional_transport: bool = False,
 ) -> tuple[CollectedArticle, str]:
     """Return (possibly-enriched item, machine status); no exceptions escape.
 
@@ -84,7 +88,11 @@ def hydrate_linked_teaser(
     rejects nonpublic endpoints/ports, URL credentials and non-HTML content.
     We additionally reject cross-site final redirects and unrelated articles.
     """
-    target = teaser_page_target(item)
+    target = teaser_page_target(item, regional_transport=regional_transport)
+    transport_case = False
+    if regional_transport:
+        from .regional_integrity_2376 import transport_target, transport_detail_verified
+        transport_case = bool(target and transport_target(item) == target)
     if not target:
         return item, "not_eligible"
     try:
@@ -103,11 +111,13 @@ def hydrate_linked_teaser(
             response.body.decode("utf-8", errors="replace"), response.final_url
         )
         page_title = extracted.title.strip()
-        if not page_title or not _title_related(item.title, page_title):
+        if not page_title or (not transport_case and not _title_related(item.title, page_title)):
             return item, "article_identity_unverified"
         body = str(extracted.text or "").strip()
         if len(body) < 190:
             return item, "article_body_insufficient"
+        if transport_case and not transport_detail_verified(item, page_title, body[:_TEXT_LIMIT]):
+            return item, "transport_detail_unverified_2376"
         original = str(item.raw_text or "")
         # Re-check 2.2.52's actual promise from the original source after
         # adding the exact linked page text: if it still lacks the answer,
@@ -142,7 +152,7 @@ def hydrate_linked_teaser(
             "text_chars": min(len(body), _TEXT_LIMIT),
             "author_supplied_link": True,
             "imported_media": False,
-            "identity_check": "two_distinctive_title_stems",
+            "identity_check": "dated_regional_transport_with_new_route_action_2376" if transport_case else "two_distinctive_title_stems",
             "source_text_boundary": "explicit_linked_page_not_telegram_author",
         }
         item.raw_text = candidate

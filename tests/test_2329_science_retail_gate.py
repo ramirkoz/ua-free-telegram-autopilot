@@ -50,11 +50,12 @@ def test_source_only_snowblower_veto_pre_ai_and_direct_selector():
     assert editorial_source_topic_reason_2319(SCIENCE, SNOWBLOWERS) == expected
     engine = object.__new__(ed.EditorialEngine)
     result = engine.select(SCIENCE, SNOWBLOWERS)
-    assert result.decision == Decision.REJECT and result.reason == expected
+    # The global owner compilation veto now precedes the narrower science gate.
+    assert result.decision == Decision.REJECT and result.reason == "EDITORIAL_NO_COMPILATIONS_2375"
     assert engine._select_editorial(SCIENCE, SNOWBLOWERS).reason == expected
 
 def test_old_ready_snowblower_veto_before_telegram():
-    assert ed.hard_editorial_reject(SCIENCE, SNOWBLOWERS, "AI rewritten buying guide") == "SCIENCE_AFFILIATE_BUYING_GUIDE_2329"
+    assert ed.hard_editorial_reject(SCIENCE, SNOWBLOWERS, "AI rewritten buying guide") == "EDITORIAL_NO_COMPILATIONS_2375"
     assert editorial_source_topic_reason_2319(CREATIVE, SNOWBLOWERS) == ""
 
 @pytest.mark.parametrize("title,source", [
