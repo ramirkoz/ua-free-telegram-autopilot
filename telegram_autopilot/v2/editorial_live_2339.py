@@ -134,6 +134,9 @@ def source_same_event_without_update(current: Any, prior: Any) -> bool:
     are required. A new confirmed status, number or different street wins
     over similarity. This is not a broad embedding/AI topic classifier.
     """
+    from .regional_integrity_2378 import distinct_event_reason
+    if distinct_event_reason(current, prior):
+        return False
     from .editorial_live_2341 import same_zaporizhzhia_daily_attack_bulletin_2341
     if same_zaporizhzhia_daily_attack_bulletin_2341(current, prior):
         return True
@@ -179,7 +182,7 @@ def recent_committed_source_duplicate(
         return 0
     with store.connect() as con:
         rows = con.execute(
-            """SELECT a.id,a.source_id,a.title,a.raw_text,a.published_at
+            """SELECT a.*
                FROM articles a
                WHERE a.channel_id=? AND a.id<>? AND a.stage='PUBLISHED'
                  AND a.published_at<>''

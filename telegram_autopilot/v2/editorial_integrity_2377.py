@@ -189,8 +189,9 @@ def find_committed_duplicate(store, current):
 
     No source-only or UNKNOWN receipt can become an anchor.
     """
-    raw = field(current,'raw_text')
-    if not (re.search(r'(?iu)стаканчик|транзитн\w*\s+центр|\bдтп\b|\b\d{2,4}\s+(?:удар\w*|атак\w*|обстріл\w*)\s+по',raw) or (len(clean(raw))<=180 and _city_counts(raw))):
+    from .regional_integrity_2378 import tree_duplicate_reason, distinct_event_reason, _tree, source
+    raw = field(current,'raw_text') or field(current,'title')
+    if not (_tree(source(current)) or re.search(r'(?iu)стаканчик|транзитн\w*\s+центр|\bдтп\b|\b\d{2,4}\s+(?:удар\w*|атак\w*|обстріл\w*)\s+по',raw) or (len(clean(raw))<=180 and _city_counts(raw))):
         return None
     with store.connect() as con:
         rows=con.execute("""SELECT a.id,a.channel_id,a.title,a.raw_text,a.final_text,
@@ -204,6 +205,8 @@ def find_committed_duplicate(store, current):
                     WHERE d.article_id=a.id AND d.channel_id=a.channel_id AND d.state='COMMITTED'))
                 ORDER BY datetime(a.published_at) DESC LIMIT 300""",(int(field(current,'id')),)).fetchall()
     for row in rows:
-        if reason:=duplicate_reason(current,row):
+        if distinct_event_reason(current,row):
+            continue
+        if reason:=tree_duplicate_reason(current,row) or duplicate_reason(current,row):
             return int(row['id']),reason
     return None

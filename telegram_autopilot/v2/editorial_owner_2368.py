@@ -72,7 +72,8 @@ def source_reason(channel: Any, article: Any) -> str:
     if r == 'regional':
         from .regional_integrity_2376 import source_reason as integrity_reason
         from .editorial_integrity_2377 import source_reason as integrity_2377
-        return regional_source_reason(article) or integrity_reason(article) or integrity_2377(r, article)
+        from .regional_integrity_2378 import source_reason as integrity_2378
+        return regional_source_reason(article) or integrity_reason(article) or integrity_2377(r, article) or integrity_2378(article)
     if r in ('science', 'creative'):
         from .editorial_integrity_2377 import source_reason as integrity_2377
         if reason := integrity_2377(r, article):
@@ -108,7 +109,7 @@ def selector_guidance(channel: Any) -> str:
         'science': 'ПРІОРИТЕТ 2.3.68 CTRL+UA: тематична відповідність НЕ достатня. REJECT вузькі технічні розбори несправностей, схеми паяння, ремонт, налаштування, програмні інструкції без справді нової значущої технології або наукового результату. Навіть якісний матеріал для фахівців не є новиною для широкої аудиторії. Для PUBLISH причина й доказ мають назвати конкретну новизну та інтерес для звичайного читача. Не відсікай справжню складну науку.',
         'creative': 'ПРІОРИТЕТ 2.3.68 ПРОДАНО!: оригінальний візуальний дизайн, новинка з цікавою формою, матеріалами, кольоровим рішенням або колаборацією самі по собі є достатньою редакційною цінністю. Не вимагай технічного прориву, продажів або вірусності. Ціна та дата виходу є корисними фактами, НЕ причиною для REJECT. Відхиляй лише рутинні рекламні оголошення та каталоги без цікавої ідеї.',
         'regional': 'ПРІОРИТЕТ 2.3.68 ГРОМАДИ: не служба онлайн-сповіщень. REJECT тривоги, відбої, поточний рух повітряних загроз, затори, оперативне перекриття/відновлення руху та інші хвилинні статуси навіть від офіційного джерела. REJECT усі новинні дайджести/підсумки дня чи тижня; не виділяй з них окремі новини. Не плутай з первинним офіційним звітом про підтверджені наслідки однієї події. REJECT фото без події, зокрема фото погоди з типовим закликом до обережності без підтверджених значущих наслідків або конкретних практичних обмежень. REJECT нагадування без нових фактів, протокольні заходи без результату та повідомлення про давні події без нового результату; дата публікації не є датою події. Приймай підтверджені наслідки, рішення, послуги, чинні графіки й планові зміни маршрутів. Одне повне речення достатньо.'
-    }.get(role(channel), '') + ('\n' + GUIDANCE + '\n' + REGIONAL_GUIDANCE + '\n2.3.77: одна подія; відхиляй незалежні інциденти в одному джерелі. Для практичного повідомлення збережи конкретні тарифи, маршрути або інші необхідні умови. Участь у форумі без нового рішення чи результату не є новиною.' if role(channel) == 'regional' else '')
+    }.get(role(channel), '') + ('\n' + GUIDANCE + '\n' + REGIONAL_GUIDANCE + '\n2.3.77: одна подія; відхиляй незалежні інциденти в одному джерелі. Для практичного повідомлення збережи конкретні тарифи, маршрути або інші необхідні умови. Участь у форумі без нового рішення чи результату не є новиною. 2.3.78: Не вважай саму адресу зупинки або номер маршруту подією; потрібна підтверджена дія чи наслідок. Розрізняй завершене пошкодження з конкретним місцем і поточну загрозу. Не додумуй подію за фото чи відео. Представлення громади та загальні наміри співпраці без конкретного результату не є новиною.' if role(channel) == 'regional' else '')
 
 
 def copy_guidance(channel: Any) -> str:
@@ -139,5 +140,6 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     if role(channel) == 'regional':
         from .numeric_schedule_2313 import schedule_row_issues_2368
         from .regional_integrity_2376 import copy_issues as integrity_issues
-        return (*schedule_row_issues_2368(field(article,'raw_text'), text), *integrity_issues(article, text), *new_issues)
+        from .regional_integrity_2378 import copy_issues as integrity_2378
+        return (*schedule_row_issues_2368(field(article,'raw_text'), text), *integrity_issues(article, text), *new_issues, *integrity_2378(article, text))
     return new_issues

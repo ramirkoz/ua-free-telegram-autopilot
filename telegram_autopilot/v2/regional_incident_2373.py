@@ -74,7 +74,8 @@ def same_group(a,b):
 def cumulative(current, candidates):
     f=facts(current)
     if not f: return '',None
-    same=[r for r in candidates if same_group(current,r)]
+    from .regional_integrity_2378 import distinct_event_reason
+    same=[r for r in candidates if same_group(current,r) and not distinct_event_reason(current,r)]
     if not same: return '',None
     scoped=[r for r in same if facts(r)['scope']==f['scope']]
     if not scoped: return '',None

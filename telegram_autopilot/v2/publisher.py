@@ -149,7 +149,7 @@ _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\((?:https?://|www\.)[^)]+\)", re.I
 _BARE_LINK_RE = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
 _URL_TRAILING_PUNCT = ").,;:!?»]}"
 _EMPTY_PROMO_LINE_RE = re.compile(
-    r"(?iu)^\s*(?:детальніше|детали|деталі(?:/реєстрація)?|реєстрація|registration|read more|посилання)\s*[:：-]?\s*$"
+    r"(?iu)^\s*(?:детальніше|детали|деталі(?:/реєстрація)?|реєстрація|registration|read more|посилання|петиція)\s*[:：-]?\s*$"
 )
 
 

@@ -140,8 +140,7 @@ def recent_community_incident_duplicate(store, channel_id: int, article_id: int,
         published = []
         with store.connect() as con:
             published = con.execute(
-                """SELECT a.id AS article_id, a.title, a.raw_text, a.final_text,
-                          a.published_at
+                """SELECT a.id AS article_id, a.*
                    FROM articles AS a
                    WHERE a.channel_id=? AND a.id<>?
                      AND a.stage='PUBLISHED' AND a.published_at<>''
@@ -166,6 +165,9 @@ def recent_community_incident_duplicate(store, channel_id: int, article_id: int,
                 continue
             window = timedelta(hours=3) if source_outage else timedelta(minutes=20)
             if not timedelta(0) <= (now - other_at.astimezone(now.tzinfo)) <= window:
+                continue
+            from .regional_integrity_2378 import distinct_event_reason
+            if distinct_event_reason(article, item):
                 continue
             if source_outage:
                 prior_source = " ".join((str(item["title"] or ""), str(item["raw_text"] or "")))

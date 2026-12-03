@@ -224,7 +224,8 @@ def _postfactum_security_policy(channel: ChannelConfig, article: Any) -> str:
         r"(?:атакувал\w*|атак\w*|обстрілял\w*|завдал\w*\s+удар\w*))",
         source,
     )
-    if completed or result:
+    from .regional_integrity_2378 import confirmed_local_damage
+    if completed or result or (channel.id == 3 and confirmed_local_damage(article)):
         return ""
     # 2.3.23: an operational signal is short. A long narrative that merely
     # mentions drones or an attack (an escape from occupation, a rescue, a
@@ -673,7 +674,9 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
     ):
         return "MONITORING_UNSETTLED_EVENT"
     if re.search(r"(?iu)\bмолні(?:я|ї)\b", clean):
-        return "MONITORING_CONTEXT_MISSING"
+        from .regional_integrity_2378 import confirmed_local_damage
+        if channel.id != 3 or not confirmed_local_damage(article):
+            return "MONITORING_CONTEXT_MISSING"
     # Catch abbreviated live alerts such as "Вибухи у Запоріжжі", which
     # have no actionable verified outcome even if the final text invents one.
     postfactum = _postfactum_security_policy(channel, article)
@@ -1292,7 +1295,10 @@ def _practical_literals(article: Any) -> list[tuple[str, str]]:
     seen: set[str] = set()
     for value in actionable_source_urls(source, source_name=source_name, excluded_urls=article_non_actionable_urls(article)):
         if value not in seen:
-            seen.add(value); out.append(("Переглянути відео" if ("youtube.com" in value or "youtu.be" in value or "vimeo.com" in value) else "Деталі/реєстрація", value))
+            from ..fact_guard import official_petition_url
+            label = ("Петиція" if official_petition_url(value) else
+                     "Переглянути відео" if ("youtube.com" in value or "youtu.be" in value or "vimeo.com" in value) else "Деталі/реєстрація")
+            seen.add(value); out.append((label, value))
     for email in re.findall(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", source, flags=re.I):
         if email not in seen:
             seen.add(email); out.append(("Email", email))

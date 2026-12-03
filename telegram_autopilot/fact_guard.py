@@ -279,6 +279,11 @@ def _action_url_context(source: str, start: int) -> str:
     return prefix.casefold()
 
 
+def official_petition_url(url: str) -> bool:
+    """Exact Ukrainian official petition action, not arbitrary article URLs."""
+    return bool(re.fullmatch(r"https://petition\.president\.gov\.ua/petition/\d{1,12}/?", url, re.I))
+
+
 def actionable_source_urls(source: str, *, source_name: str = "", excluded_urls=()) -> list[str]:
     """Return only reader-action URLs, excluding plain attribution/article links."""
     text = str(source or "")
@@ -304,7 +309,11 @@ def actionable_source_urls(source: str, *, source_name: str = "", excluded_urls=
             attribution = True
         if attribution:
             continue
-        if not (_explicit_registration_context(context) or _source_video_action(url, context)):
+        petition_action = official_petition_url(url) and bool(re.search(
+            r"(?iu)\b(?:підпис\w*|підтрим\w*|голос\w*)\s+(?:цю\s+)?петиці\w*",
+            text[max(0, match.start()-220):min(len(text), match.end()+100)],
+        ))
+        if not (_explicit_registration_context(context) or _source_video_action(url, context) or petition_action):
             continue
         if url not in result:
             result.append(url)
@@ -351,7 +360,7 @@ def strip_monitoring_nonform_urls(article, text: str) -> str:
         last = match.end()
     out.append(value[last:])
     cleaned = "".join(out)
-    cleaned = re.sub(r"(?im)^\s*(?:детальніше|деталі\s*/\s*реєстрація|деталі|реєстрація|читати|джерело|посилання)\s*[:：-]?\s*$", "", cleaned)
+    cleaned = re.sub(r"(?im)^\s*(?:детальніше|деталі\s*/\s*реєстрація|деталі|реєстрація|читати|джерело|посилання|петиція)\s*[:：-]?\s*$", "", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return clean_orphan_video_cues(cleaned)
 
