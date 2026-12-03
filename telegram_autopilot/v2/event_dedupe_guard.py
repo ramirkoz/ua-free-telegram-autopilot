@@ -984,6 +984,13 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
                     same, why = mission_milestone_same_event_2333(current, previous)
                     if same:
                         return DedupeResult("DUPLICATE", int(previous["id"]), why)
+        # Narrow live-replay identities use the committed ledger before any
+        # older fuzzy UPDATE early return. Never use rejected/READY anchors.
+        if channel_id == 3 and channel is not None and channel.mode == ChannelMode.MONITORING:
+            from .editorial_integrity_2377 import find_committed_duplicate
+            match = find_committed_duplicate(self.store, current)
+            if match:
+                return DedupeResult("DUPLICATE", match[0], match[1])
         # 2.2.25: confirmed source-grounded event memory precedes broad
         # similarity; a material count update must not be hidden by dedupe.
         try:
