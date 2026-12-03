@@ -2285,9 +2285,8 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
         from .compilation_2375 import compilation_reason
         if reason := compilation_reason(article):
             return EditorialOutcome(Decision.REJECT, reason=reason)
-        if channel.mode == ChannelMode.MONITORING and channel.id == 3:
-            if reason := owner_source_reason_2368(channel, article):
-                return EditorialOutcome(Decision.REJECT, reason=reason)
+        if reason := owner_source_reason_2368(channel, article):
+            return EditorialOutcome(Decision.REJECT, reason=reason)
         # Also protect cached/reused selection paths, before any paid writer.
         if channel.mode == ChannelMode.MONITORING:
             from .editorial_hard_floor import source_aerial_reason

@@ -2310,7 +2310,7 @@ class V2Store:
                             max_age_hours=int(settings["max_age_hours"] or 24),
                         )
                         freshness_mode=bool(estimate["overloaded"])
-                        severe_ctrl_pressure = (int(channel_id) == 1 and freshness_mode and
+                        severe_ctrl_pressure = (int(channel_id) in (1, 2) and freshness_mode and
                             pending > 4 * int(estimate["publish_slots_before_ttl_estimate"]))
                 # julianday() handles ISO timestamps with offsets. Invalid
                 # legacy RFC-style dates are normalized during TTL maintenance;
@@ -2333,7 +2333,7 @@ class V2Store:
                           f"WHEN {age}<18 THEN 2 WHEN {age}<24 THEN 3 "
                           f"ELSE 4 END")
                     if severe_ctrl_pressure:
-                        # 2.3.76: tighter freshness ordering in severe CTRL
+                        # 2.3.77: tighter freshness ordering in severe editorial
                         # overload, never expire/drop a job or change cadence.
                         tier = (f"CASE WHEN {source_time}<=0 THEN 12 "
                                 f"WHEN {age}>=24 THEN 12 ELSE MAX(0,CAST({age}/2 AS INTEGER)) END")
