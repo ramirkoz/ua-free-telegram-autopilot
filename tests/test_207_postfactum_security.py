@@ -5,6 +5,7 @@ from telegram_autopilot.v2.domain import ChannelMode
 
 def channel(rules="Тільки постфактум, підсумки за добу. Без тривог, вибухів та диму."):
     return SimpleNamespace(
+        id=3,  # Required ChannelConfig field; regional monitoring channel.
         mode=ChannelMode.MONITORING,
         policy=SimpleNamespace(selection_rules="Публікувати підтверджені підсумки за добу", rejection_rules=rules),
     )
