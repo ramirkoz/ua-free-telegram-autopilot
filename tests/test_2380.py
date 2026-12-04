@@ -13,7 +13,7 @@ from telegram_autopilot.v2.cost_quality_232 import retry_instruction_2370
 from telegram_autopilot.v2.ai_gateway import _rc111_qa_signature
 from telegram_autopilot.v2.runtime import _rc111_quality_retry_limit
 from telegram_autopilot.v2.storage import V2Store
-F=json.loads((Path(__file__).parent/'fixtures/live_2379_controls.json').read_text())
+F=json.loads((Path(__file__).parent/'fixtures/live_2379_controls.json').read_text(encoding="utf-8"))
 def row(i,**kw):return dict(F[str(i)],**kw)
 def channel(i):return ChannelConfig(i,'test','',mode=ChannelMode.MONITORING if i==3 else ChannelMode.EDITORIAL,policy=ChannelPolicy(channel_id=i))
 

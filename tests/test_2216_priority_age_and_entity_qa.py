@@ -12,7 +12,7 @@ from telegram_autopilot.v2.storage import V2Store, now_iso
 
 
 def _seed_backlog(tmp_path, *, old_priority: int, fresh_priority: int,
-                  old_hours: int = 22, fresh_hours: int = 1, old_count: int = 40):
+                  old_hours: int = 22, fresh_hours: int = 1, old_count: int = 40, channel_id: int = 1):
     store = V2Store(tmp_path / "operator.sqlite3")
     now = now_iso()
     with store.connect() as con:
@@ -20,14 +20,14 @@ def _seed_backlog(tmp_path, *, old_priority: int, fresh_priority: int,
             """INSERT INTO channels(id,name,telegram_chat_id,enabled,
                 min_publish_interval_minutes,publish_24h,publish_start,publish_end,
                 max_age_hours,created_at,updated_at)
-                VALUES(1,'CTRL','',1,45,0,'08:00','20:00',24,?,?)""",
-            (now, now),
+                VALUES(?,'CTRL','',1,45,0,'08:00','20:00',24,?,?)""",
+            (channel_id, now, now),
         )
         for source_id, priority in ((1, old_priority), (2, fresh_priority)):
             con.execute(
                 """INSERT INTO sources(id,channel_id,kind,name,url,enabled,initialized,priority)
-                   VALUES(?,1,'rss','Example','https://example.org/rss-' || ?,1,1,?)""",
-                (source_id, source_id, priority),
+                   VALUES(?,?,'rss','Example','https://example.org/rss-' || ?,1,1,?)""",
+                (source_id, channel_id, source_id, priority),
             )
         for i in range(old_count + 1):
             fresh = i == old_count
@@ -39,21 +39,21 @@ def _seed_backlog(tmp_path, *, old_priority: int, fresh_priority: int,
                 """INSERT INTO articles(channel_id,source_id,external_id,title,
                   source_url,canonical_source_url,raw_text,source_published_at,
                   discovered_at,stage,decision)
-                  VALUES(1,?,?,?,?,?,?,?,?,'COLLECTED','PENDING')""",
-                (sid, f"item-{i}", f"news-{i}", f"https://example.org/{i}",
+                  VALUES(?,?,?,?,?,?,?,?,?,'COLLECTED','PENDING')""",
+                (channel_id, sid, f"item-{i}", f"news-{i}", f"https://example.org/{i}",
                  f"https://example.org/{i}", f"news-{i}", stamp, now),
             ).lastrowid
             con.execute(
                 """INSERT INTO jobs(article_id,channel_id,job_type,state,
                     priority,available_at,created_at,updated_at)
-                    VALUES(?,1,'process','QUEUED',?,?,?,?)""",
-                (int(aid),priority,now,now,now),
+                    VALUES(?,?,'process','QUEUED',?,?,?,?)""",
+                (int(aid),channel_id,priority,now,now,now),
             )
     return store
 
 
-def _picked_source(store):
-    claimed=store.claim_job(channel_id=1,worker_id="regression")
+def _picked_source(store, channel_id=1):
+    claimed=store.claim_job(channel_id=channel_id,worker_id="regression")
     assert claimed is not None
     with store.connect() as con:
         return int(con.execute(
@@ -70,10 +70,23 @@ def test_overload_fresh_source_beats_old_high_priority_even_if_low_priority(tmp_
         assert con.execute("SELECT min_publish_interval_minutes FROM channels").fetchone()[0]==45
 
 
-def test_overload_preserves_source_priority_within_same_six_hour_tier(tmp_path):
+def test_editorial_overload_prefers_younger_two_hour_tier(tmp_path):
+    # 2.3.80: 41 due jobs exceed twice the 16-slot TTL capacity.
     store=_seed_backlog(tmp_path,old_priority=2,fresh_priority=95,
                         old_hours=4,fresh_hours=1)
+    assert _picked_source(store)==2
+
+
+def test_editorial_overload_preserves_priority_within_same_two_hour_tier(tmp_path):
+    store=_seed_backlog(tmp_path,old_priority=2,fresh_priority=95,
+                        old_hours=1.5,fresh_hours=1)
     assert _picked_source(store)==1
+
+
+def test_regional_overload_preserves_priority_within_same_six_hour_tier(tmp_path):
+    store=_seed_backlog(tmp_path,old_priority=2,fresh_priority=95,
+                        old_hours=4,fresh_hours=1,channel_id=3)
+    assert _picked_source(store,channel_id=3)==1
 
 
 def test_small_queue_keeps_priority_first_existing_behavior(tmp_path):

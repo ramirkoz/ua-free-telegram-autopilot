@@ -14,7 +14,7 @@ from telegram_autopilot.v2.editorial_live_2339 import source_same_event_without_
 from telegram_autopilot.v2.event_memory import EventMatch,_relation
 from telegram_autopilot.v2.monitoring_live_now import live_now_exclusion
 from telegram_autopilot.fact_guard import actionable_source_urls,strip_monitoring_nonform_urls
-F=json.loads((Path(__file__).parent/'fixtures/live_2378_source_controls.json').read_text())
+F=json.loads((Path(__file__).parent/'fixtures/live_2378_source_controls.json').read_text(encoding="utf-8"))
 def row(i,**kw):return dict(F[str(i)],**kw)
 def channel(i):return ChannelConfig(i,'test','',mode=ChannelMode.MONITORING if i==3 else ChannelMode.EDITORIAL,policy=ChannelPolicy(channel_id=i,rejection_rules='[LIVE_NOW_RC96]' if i==3 else ''))
 @pytest.mark.parametrize('i,code',[(123976,'EDITORIAL_CONVENTIONAL_PRODUCT_REVIEW_2379'),(124057,'EDITORIAL_NICHE_PERSONAL_UPDATE_2379'),(124097,'EDITORIAL_ROUTINE_PET_REACTION_2379'),(123969,'EDITORIAL_ARCHIVAL_STUDIES_RECAP_2379')])
