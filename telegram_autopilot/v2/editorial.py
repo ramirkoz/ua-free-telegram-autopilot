@@ -1149,6 +1149,11 @@ def validate_writer_output(
     reader_issue = final_reader_issue(article, value)
     if reader_issue:
         raise ValueError(reader_issue)
+    from .full_story_2357 import missing_incident_resolution_2381
+    if str(_v(article, "channel_id", "")) == "2":
+        resolution = missing_incident_resolution_2381(str(_v(article, "raw_text", "")), value)
+        if resolution:
+            raise ValueError(resolution)
     analysis_issues = _unsupported_analysis_claims(article, value)
     if analysis_issues:
         raise ValueError("Fact Grounding QA: " + "; ".join(analysis_issues))
@@ -1401,6 +1406,10 @@ def prepublish_quality_issues(channel: ChannelConfig, article: Any, text: str) -
         issues.extend(mixed_topic_issues_2316(article, value))
     from .live_editorial_integrity_239 import final_integrity_issues
     issues.extend(final_integrity_issues(article, value))
+    if channel.mode == ChannelMode.EDITORIAL and int(channel.id) == 2:
+        from .full_story_2357 import missing_incident_resolution_2381
+        resolution = missing_incident_resolution_2381(str(_v(article, "raw_text", "")), value)
+        if resolution: issues.append(resolution)
     # Independent final publish-boundary language sentinel. Run BEFORE source
     # and fact checks so another issue cannot mask a nonword that would be sent.
     issues.extend("Жорсткий мовний QA: " + item for item in final_language_blockers(value))
@@ -2446,7 +2455,7 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
         prompt = f"""Ти єдиний автор Telegram-поста. Напиши природною українською. Використовуй ТІЛЬКИ SOURCE та SOURCE NAME. Не вигадуй фактів, чисел, назв або причинності. Не додавай source footer: його додасть система.
 СТРУКТУРА: якщо фінальний текст має 350+ символів, обов'язково поділи його щонайменше на 2 короткі смислові абзаци; типовий редакторський пост — 2–3 абзаци, орієнтир 500–850 символів за наявності змісту. Не пиши суцільну стіну тексту. Не використовуй штучні повтори літер або пунктуації.{monitoring_rule}{named_source_style}
 {reader_rules if not (regional_dispatch_2367(channel) or channel.id in (1,2)) else 'Почни з головного підтвердженого факту. Поясни учасників, механізм та наслідки простими словами; важливі обмеження, факти, причинність і атрибуцію збережи. Не додавай води або сторонніх тем.'}
-{WRITER_RULE if channel.id not in (1,2,3) else ''}
+{WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
 {reader_payoff_instruction if channel.id not in (1,2,3) else ''}
 {blueprint.prompt_block()}
 {story_brief.prompt_block()}
@@ -2840,7 +2849,7 @@ SOURCE:
         from .ai_cost_2360 import COMBINED_EDITOR_RULE, save_review_receipt
         prompt = f"""Ти фінальний редактор українського Telegram-тексту перед автоматичною публікацією. Перевір факти за SOURCE, потім виправ мову, граматику, узгодження, ясність, повтори і структуру. Якщо DRAFT містить непідтверджені твердження, перепиши відповідний фрагмент ЗАНОВО з SOURCE, а не поліруй вигадку. Не додавай жодних нових фактів/чисел/назв. Не роздувай коротке джерело. Не додавай порад, моралей чи фраз про відсутні деталі, якщо їх немає у SOURCE. {source_attribution_instruction}Якщо текст уже добрий, поверни його без змін.
 {reader_rules if channel.id not in (1,2,3) else 'Виправ лише істотний недолік, збережи повну подію, факти, умови, застереження та природну мову. Не скорочуй і не переробляй заради синонімів.'}
-{WRITER_RULE if channel.id not in (1,2,3) else ''}
+{WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
 {COMBINED_EDITOR_RULE}
 {blueprint.prompt_block(final=True)}
 {story_brief.prompt_block(final=True)}

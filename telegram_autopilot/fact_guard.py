@@ -284,6 +284,10 @@ def official_petition_url(url: str) -> bool:
     return bool(re.fullmatch(r"https://petition\.president\.gov\.ua/petition/\d{1,12}/?", url, re.I))
 
 
+def official_registration_form_url(url: str) -> bool:
+    return bool(re.fullmatch(r"https://(?:forms\.gle/[A-Za-z0-9_-]+|docs\.google\.com/forms/d/(?:e/)?[A-Za-z0-9_-]+/viewform)(?:\?[^\s<>]*)?", url, re.I))
+
+
 def actionable_source_urls(source: str, *, source_name: str = "", excluded_urls=()) -> list[str]:
     """Return only reader-action URLs, excluding plain attribution/article links."""
     text = str(source or "")
@@ -313,7 +317,13 @@ def actionable_source_urls(source: str, *, source_name: str = "", excluded_urls=
             r"(?iu)\b(?:підпис\w*|підтрим\w*|голос\w*)\s+(?:цю\s+)?петиці\w*",
             text[max(0, match.start()-220):min(len(text), match.end()+100)],
         ))
-        if not (_explicit_registration_context(context) or _source_video_action(url, context) or petition_action):
+        # A long single-purpose registration notice can put its only form far
+        # from the headline. Exact trusted form URL + explicit registration in
+        # the opening is sufficient; never borrow this context for arbitrary URLs.
+        form_action = (official_registration_form_url(url)
+                       and _explicit_registration_context(text[:300])
+                       and not re.search(r"(?iu)реєстраці\w*\s+(?:завершен\w*|закрит\w*)|реєстраці\w*\s+вже\s+заверш", text[:300]))
+        if not (_explicit_registration_context(context) or _source_video_action(url, context) or petition_action or form_action):
             continue
         if url not in result:
             result.append(url)

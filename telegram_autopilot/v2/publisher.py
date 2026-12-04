@@ -121,7 +121,10 @@ def _video_expected(article: Any) -> bool:
     from ..video_links import scoped_video_links, canonical_video_url
     bound=bool(isinstance(layout,dict) and (scoped_video_links(layout) or any(
         canonical_video_url(str(u)) for u in (layout.get("video_links") or []) if isinstance(u,str))))
-    return bool(bound or _VIDEO_TITLE_2374.search(title) or _VIDEO_TITLE_2374.search(final)
+    from ..video_recovery_2381 import central_video_signal, source_video_evidence, original_video_source_layout
+    source_url = _v(article,"canonical_source_url") or _v(article,"source_url")
+    scoped = json.loads(original_video_source_layout(json.dumps(layout), source_url, title))
+    return bool(bound or source_video_evidence(scoped) or central_video_signal(title, raw)
                 or _VIDEO_BODY_2374.search(raw[:6000]))
 
 def _telegram_video_recovery(article: Any) -> str:
@@ -286,9 +289,10 @@ class Publisher:
                 existing_layout = {}
             # Retain immutable delivery and recovery metadata on READY articles.
             # Import only source-owned media evidence from the refreshed page.
-            for key in ("featured", "featured_meta", "featured_video", "blocks", "page_image_assets", "video_links", "video_embed_count", "gallery_detected", "article_identity"):
+            for key in ("featured", "featured_meta", "featured_video", "blocks", "page_image_assets", "video_links", "video_embed_count", "gallery_detected", "article_identity", "media_diagnostics"):
                 if key in layout:
                     existing_layout[key] = layout[key]
+            existing_layout.pop("video_source_snapshot_2381", None)
             existing_layout["media_page_recovered"] = True
             self.store.update_article(
                 int(article["id"]), media_json=json.dumps(candidates[:24], ensure_ascii=False),
@@ -309,8 +313,8 @@ class Publisher:
     def _recover_expected_video_2374(self, channel, article, source_url, bundle, excluded_urls):
         if channel.mode != ChannelMode.EDITORIAL or bundle.source_kind == "telegram" or not source_url.startswith(("https://","http://")):
             return bundle
-        # A direct attachment is already video evidence; existing verified link wins.
-        if any(x.kind=="video" for x in bundle.items) or bundle.video_link or bundle.video_links or not _video_expected(article):
+        # A watch link is not a downloaded attachment. Rehydrate the exact article once.
+        if any(x.kind=="video" for x in bundle.items) or not (bundle.video_link or bundle.video_links or _video_expected(article)):
             return bundle
         try:
             from ..collector import hydrate_article_page, _article_title_identity
@@ -327,7 +331,9 @@ class Publisher:
             # Keep original media selection unless a validated direct video exists.
             if any(x.kind=="video" for x in recovered.items) and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="direct_video")
-                return recovered
+                return replace(recovered, video_link=recovered.video_link or bundle.video_link,
+                               video_links=recovered.video_links or bundle.video_links,
+                               video_fallback_items=recovered.video_fallback_items or tuple(x for x in bundle.items if x.kind == "image")[:1])
             if recovered.video_link and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
                 return replace(bundle,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
@@ -737,6 +743,18 @@ class Publisher:
                     "publish", "removed non-actionable source/media URL from body",
                     channel_id=channel_id, article_id=article_id,
                 )
+        # Only a terminal wholly empty attribute may be removed. The remaining
+        # text must still pass all existing source, quality and delivery gates.
+        from .editorial_integrity_2380 import remove_empty_attribute_tail, placeholder_issue
+        # Old READY cannot be silently edited under a human override: block
+        # placeholders rather than bypass the full validation below.
+        if placeholder_issue(current_text):
+            cleaned_2380 = remove_empty_attribute_tail(current_text)
+            if cleaned_2380 != current_text and not getattr(self, "_rc102_human_approved", False):
+                current_text = cleaned_2380
+                self.store.update_article(article_id, final_text=current_text)
+                article = self.store.get_article(article_id) or article
+                event("publish", "2380 removed empty terminal attribute", channel_id=channel_id, article_id=article_id)
         # Telegram Bot API is plain text (with attribution entities, not Markdown).
         # Normalize paired inline *journal names* / **emphasis** before both
         # single-text sends and captioned photo/album sends. Literal operators
@@ -853,6 +871,16 @@ class Publisher:
                 event("publish", "monitoring incident duplicate blocked",
                       channel_id=channel_id, article_id=article_id,
                       duplicate_of=incident_duplicate)
+                return "DUPLICATE_PUBLISHED"
+        if channel.mode == ChannelMode.MONITORING:
+            from .editorial_integrity_2380 import recent_delivered_duplicate
+            delivered_duplicate = recent_delivered_duplicate(
+                self.store, channel_id, article_id, article,
+                window_hours=int(channel.published_dedupe_window_hours))
+            if delivered_duplicate:
+                self.store.mark_duplicate(article_id, delivered_duplicate, "FINAL_DELIVERED_FACT_DUPLICATE_2380")
+                event("publish", "2380 final delivered fact duplicate blocked", channel_id=channel_id,
+                      article_id=article_id, duplicate_of=delivered_duplicate)
                 return "DUPLICATE_PUBLISHED"
         # 2.2.26: never let a human approval (or force-publish) bypass
         # source ownership, factual certainty, casualties or source floor.
@@ -1002,6 +1030,8 @@ class Publisher:
             return "TELEGRAM_TEXT_INVALID"
 
         policy = channel.policy.normalized_media_policy()
+        from ..video_recovery_2381 import video_delivery_outcome
+        expected_video = bool(verified_videos or any(x.kind == "video" for x in bundle.items) or (bundle.source_kind != "telegram" and _video_expected(article)))
         source_media_count = int(bundle.source_media_count or bundle.declared_media_count or bundle.count)
         video_recovery = _telegram_video_recovery(article)
         event(
@@ -1014,6 +1044,7 @@ class Publisher:
             gallery_items_found=int(getattr(bundle,"gallery_items_found",0) or 0),
             gallery_items_kept=int(getattr(bundle,"gallery_items_kept",0) or 0),
             video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0),
+            video_expected_2381=expected_video, selected_video_count_2381=sum(x.kind == "video" for x in bundle.items),
             web_media_source=str(getattr(bundle,"web_media_source","") or ""),
             extracted_media_count=int(getattr(bundle,"extracted_media_count",0) or 0),
             filtered_media_count=int(getattr(bundle,"filtered_media_count",0) or 0),
@@ -1125,7 +1156,8 @@ class Publisher:
                 "publish", "published text", channel_id=channel_id, article_id=article_id,
                 message_id=text_result.message_id, message_ids=list(text_result.message_ids),
                 media_policy=policy, source_media_count=source_media_count, bundle_media_count=0,
-                published_media_count=0, media_outcome="NO_MEDIA", source_url=source_url,
+                published_media_count=0, media_outcome=video_delivery_outcome(expected_video, 0, bool(verified_videos), "NO_MEDIA"),
+                video_expected_2381=expected_video, published_video_count_2381=0, source_url=source_url,
             )
             return "PUBLISHED"
 
@@ -1146,6 +1178,36 @@ class Publisher:
                   channel_id=channel_id, article_id=article_id,
                   retried=len(failed_urls), recovered=len(retried), still_failed=len(still_failed),
                   no_partial_publish=True)
+        if channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram":
+            from ..video_recovery_2381 import valid_video_container
+            checked_media = []
+            for item in prepared:
+                if item.kind == "video" and not valid_video_container(item.data, item.mime_type):
+                    prepare_failures.append(("video|" + item.source_url, TelegramError(
+                        "VIDEO_CONTAINER_UNVERIFIED_2381: invalid or unsupported file container",
+                        retryable=False, media_rejected=True)))
+                else:
+                    checked_media.append(item)
+            prepared = checked_media
+        # A direct video failing before ANY send may degrade only to independently
+        # validated story art, not to an unrelated poster. Preserve verified footer.
+        if (channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram"
+                and not prepared and prepare_failures and bundle.video_fallback_items
+                and all(str(raw).startswith("video|") for raw, _ in prepare_failures)
+                and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids")):
+            original_failures = list(prepare_failures)
+            fallback, fallback_failures = prepare_telegram_media_list(
+                [x.encoded for x in bundle.video_fallback_items], timeout=18.0, heartbeat=heartbeat)
+            if fallback and not fallback_failures:
+                from dataclasses import replace
+                event("media", "video fallback to validated source image 2381", level=30,
+                      channel_id=channel_id, article_id=article_id,
+                      failed_video_count_2381=len(original_failures),
+                      detail="; ".join(str(e) for _, e in original_failures)[:300],
+                      verified_link=bool(verified_videos))
+                prepared, prepare_failures = fallback, []
+                bundle = replace(bundle, items=bundle.video_fallback_items,
+                                 declared_media_count=len(fallback), source_media_count=len(fallback))
         before_visual_dedupe = list(prepared)
         prepared, visual_duplicate_count = remove_visual_duplicates(prepared)
         # 2.2.3: exact evidence for replaying a media incident from original bytes.
@@ -1168,6 +1230,8 @@ class Publisher:
             binary_duplicates_removed=duplicate_binary_count - visual_duplicate_count,
             visual_duplicates_removed=visual_duplicate_count, upload_mode="multipart_local",
             media_trace=media_trace,
+            video_expected_2381=expected_video, prepared_video_count_2381=sum(x.kind == "video" for x in prepared),
+            failed_video_count_2381=sum(str(raw).startswith("video|") for raw, _ in prepare_failures),
             gallery_detected=bool(getattr(bundle,"gallery_detected",False)),
             gallery_items_found=int(getattr(bundle,"gallery_items_found",0) or 0),
             gallery_items_kept=int(getattr(bundle,"gallery_items_kept",0) or 0),
@@ -1273,7 +1337,8 @@ class Publisher:
                 "publish", "published text after media preparation failure", level=30, channel_id=channel_id, article_id=article_id,
                 message_id=text_result.message_id, media_policy=policy, source_media_count=source_media_count,
                 bundle_media_count=bundle.count, prepared_media_count=0, failed_media_count=len(prepare_failures),
-                published_media_count=0, media_outcome="REGIONAL_UPDATE_PHOTOS_ALREADY_SENT" if repeated_regional_photos else "TEXT_FALLBACK",
+                published_media_count=0, media_outcome=video_delivery_outcome(expected_video, 0, bool(verified_videos), "REGIONAL_UPDATE_PHOTOS_ALREADY_SENT" if repeated_regional_photos else "TEXT_FALLBACK"),
+                video_expected_2381=expected_video, published_video_count_2381=0,
             )
             return "PUBLISHED"
 
@@ -1446,7 +1511,7 @@ class Publisher:
                 "media", "captioned local media chunk published" if is_final_chunk else "local media chunk published",
                 channel_id=channel_id, article_id=article_id, source_media_count=source_media_count,
                 bundle_media_count=bundle.count, prepared_media_count=delivery_count,
-                published_media_count=len(media_ids), media_outcome=("VIDEO_LINK_ONLY" if is_final_chunk and verified_videos and all(m.kind == "image" for m in bundle.items) else "COMPLETE") if is_final_chunk else "PARTIAL",
+                published_media_count=len(media_ids), media_outcome=(video_delivery_outcome(expected_video, sum(m.kind == "video" for m in prepared), bool(verified_videos), "COMPLETE") if not already_sent else "COMPLETE") if is_final_chunk else "PARTIAL",
                 caption_attached=is_final_chunk, source_message_ids=list(bundle.source_message_ids), upload_mode="multipart_local",
             )
             pending = pending[len(chunk):]
@@ -1484,7 +1549,9 @@ class Publisher:
             message_id=final_caption_message_id, message_ids=media_ids[:delivery_count],
             media_policy=policy, source_media_count=source_media_count, bundle_media_count=bundle.count,
             prepared_media_count=delivery_count, published_media_count=delivery_count,
-            media_outcome="VIDEO_LINK_ONLY" if verified_videos and all(m.kind == "image" for m in bundle.items) else "COMPLETE", video_link_count=len(verified_videos), upload_mode="multipart_local", source_url=source_url,
+            media_outcome=(video_delivery_outcome(expected_video, sum(m.kind == "video" for m in prepared), bool(verified_videos), "COMPLETE") if not already_sent else "COMPLETE"),
+            video_expected_2381=expected_video, published_video_count_2381=(sum(m.kind == "video" for m in prepared) if not already_sent else None),
+            video_link_count=len(verified_videos), upload_mode="multipart_local", source_url=source_url,
         )
         return "PUBLISHED"
 

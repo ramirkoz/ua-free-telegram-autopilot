@@ -1,0 +1,10 @@
+# UA FREE Telegram Autopilot 2.3.80
+
+Owner scope: 4 December 2026, 11:28 Kyiv audit. Base: exact operator 2.3.79 application source. No schema, user settings, source list, model list, routing policy, quotas, publication cadence, media or historical replay changes.
+
+- Detect nonpublishable square-bracket placeholders at writer and publication boundaries. Only a whole empty terminal age sentence can be removed locally; all existing QA remains mandatory. Other placeholders are blocked. Never invent missing facts.
+- Narrow regional delivered-fact guard before reader calls and sending: compare source-supported date, named locality, age and sex against actual COMMITTED prior copy. Verified actual #6655/#6649 pair. Different dates, additional confirmed consequences and ambiguous identities do not match this new guard. Existing dedupe and delivery rules remain.
+- Source-only vetoes for event-free police video captions and generic child-stream advice (#6628/#6634). Useful local instructions preserved. Selector guidance distinguishes entertainment stories from routine announcements. NVIDIA and Halo are positive regression controls, not source whitelists. Ford/relic positives retained.
+- Bounded definitive source-only queue cleanup during READY pauses, with source snapshot, human-action, journal/archive vetoes. Existing two-hour freshness ordering activates above twice estimated slots rather than four times. No new expiry rule or paid lookahead.
+- Exact unsupported-name and placeholder QA signatures and targeted retry guidance. Existing fail-fast and budgets remain; limit repeated quality retries for these deterministic failures. Existing review receipts and human-review requirements retained; no unsafe automatic unblock of exhausted READY.
+- Regression controls from redacted operator snapshot, actual final text and synthetic contrast cases. Windows native rebuild/Defender and LIVE acceptance require separate release synchronization. Candidate uses unchanged verified 2.3.79 portable native runtime.

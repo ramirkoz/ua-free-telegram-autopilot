@@ -63,7 +63,7 @@ class ChannelRuntimeState:
 def _rc111_quality_retry_limit(detail: str) -> int:
     """Maximum completed QUALITY retries after the initial processing attempt."""
     low=str(detail or "").casefold()
-    if "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
+    if "ai додав назву/модель" in low or "editorial_placeholder_leak_2380" in low or "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
         return 1
     if "понад жорсткий ліміт" in low or "source-body qa" in low or "атрибуц" in low:
         return 1
@@ -422,7 +422,7 @@ class RuntimeEngine:
         with self.store.connect() as con:
             rows = con.execute(
                 """SELECT a.id,a.source_id,a.source_published_at,a.discovered_at,
-                          a.published_at,a.telegram_message_id
+                          a.published_at,a.telegram_message_id,a.title,a.raw_text,a.channel_id
                    FROM articles a JOIN jobs j ON j.article_id=a.id
                    WHERE a.channel_id=? AND a.decision='PENDING'
                      AND a.stage IN ('COLLECTED','EXTRACTED')
@@ -431,6 +431,9 @@ class RuntimeEngine:
                      AND NOT EXISTS (
                          SELECT 1 FROM publication_delivery_journal d
                          WHERE d.article_id=a.id
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM delivery_receipt_archive h WHERE h.article_id=a.id
                      )
                      AND NOT EXISTS (
                          SELECT 1 FROM editorial_actions ea
@@ -455,9 +458,18 @@ class RuntimeEngine:
                 checkpoint, discovered_at=str(row["discovered_at"] or ""),
                 rolling_window_hours=max_age, now=now,
             )
-            if not reason:
-                continue
-            detail = ("SOURCE_FRESHNESS:" + reason)[:2000]
+            if reason:
+                detail = ("SOURCE_FRESHNESS:" + reason)[:2000]
+                job_error = "SOURCE_FRESHNESS"
+            else:
+                # Same definitive source-only policy as _process_one. No AI
+                # admission, no guess about editorial value, no lease takeover.
+                from .editorial_owner_2368 import source_reason
+                reason = source_reason(channel, row)
+                if not reason:
+                    continue
+                detail = reason[:2000]
+                job_error = "EDITORIAL_HARD_REJECT"
             # Re-check every veto inside a single SQLite write transaction.
             # Unlike an unguarded two-step archive, this cannot change a row
             # concurrently approved, leased, or journalled after the read.
@@ -470,6 +482,7 @@ class RuntimeEngine:
                            last_error_detail=?,next_retry_at=''
                        WHERE id=? AND channel_id=? AND decision='PENDING'
                          AND source_published_at=? AND discovered_at=? AND source_id=?
+                         AND title=? AND raw_text=?
                          AND stage IN ('COLLECTED','EXTRACTED')
                          AND blocked_by='NONE'
                          AND COALESCE(published_at,'')=''
@@ -484,6 +497,9 @@ class RuntimeEngine:
                              WHERE d.article_id=articles.id
                          )
                          AND NOT EXISTS (
+                             SELECT 1 FROM delivery_receipt_archive h WHERE h.article_id=articles.id
+                         )
+                         AND NOT EXISTS (
                              SELECT 1 FROM editorial_actions ea
                              WHERE ea.article_id=articles.id AND ea.action IN (
                                  'approve','edit','publish_attempt','publish_now'
@@ -491,16 +507,17 @@ class RuntimeEngine:
                          )""",
                     (detail, detail, detail, int(row["id"]), int(channel_id),
                      str(row["source_published_at"] or ""),
-                     str(row["discovered_at"] or ""), int(row["source_id"])),
+                     str(row["discovered_at"] or ""), int(row["source_id"]),
+                     row["title"], row["raw_text"]),
                 ).rowcount
                 if changed:
                     con.execute(
                         """UPDATE jobs SET state='DONE',lease_owner='',
-                               lease_until='',error_code='SOURCE_FRESHNESS',
+                               lease_until='',error_code=?,
                                error_detail=?,updated_at=?
                            WHERE article_id=? AND state='QUEUED'
                              AND job_type='process'""",
-                        (detail, datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"), int(row["id"])),
+                        (job_error, detail, datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"), int(row["id"])),
                     )
                 con.commit()
             if changed:

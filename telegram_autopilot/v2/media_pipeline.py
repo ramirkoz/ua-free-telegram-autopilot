@@ -46,6 +46,7 @@ class MediaBundle:
     media_validation_error: str = ""
     # 2.2.3: typed reasons for discarded source candidates, e.g. (("http_403", 11),).
     drop_reasons: tuple[tuple[str, int], ...] = ()
+    video_fallback_items: tuple[MediaItem, ...] = ()
 
     @property
     def count(self) -> int:
@@ -193,6 +194,7 @@ def build_publication_media_bundle(
         return raw
 
     chosen: list[MediaItem] = []
+    fallback_items: tuple[MediaItem, ...] = ()
     video_link = ""
     gallery_detected = bool(raw.gallery_detected)
     gallery_items_found = int(raw.gallery_items_found or 0)
@@ -205,8 +207,13 @@ def build_publication_media_bundle(
             marketing_context = EditorialRuntimeProfile(str(channel.editorial_runtime_profile)) == EditorialRuntimeProfile.COMMERCIAL_EDITORIAL
         except Exception:
             marketing_context = False
-        prepared = prepare_article_media(
+        from ..video_recovery_2381 import original_video_source_layout
+        scoped_layout = original_video_source_layout(
             str(_v(article, "article_layout_json", "{}") or "{}"),
+            str(_v(article, "canonical_source_url", "") or _v(article, "source_url", "") or ""),
+            str(_v(article, "title", "") or ""))
+        prepared = prepare_article_media(
+            scoped_layout,
             raw.encoded_items,
             title=str(_v(article, "title", "") or ""),
             # Relevance evidence must be source-owned. AI-written final text
@@ -217,6 +224,9 @@ def build_publication_media_bundle(
             excluded_urls=excluded_urls,
         )
         video_link = str(getattr(prepared, "video_link", "") or "")
+        from ..video_recovery_2381 import central_video_signal
+        # Only a primary player accepted by the source classifier supplies a
+        # footer. Never promote secondary links from raw layout.
         drop_reasons = tuple(sorted(dict(getattr(prepared, "drop_reasons", {}) or {}).items()))
 
         # Preserve source order for body/gallery media. Iframe embeds are links, not
@@ -256,20 +266,24 @@ def build_publication_media_bundle(
 
         from ..source_media_2357 import choose_editorial_media
         original_candidate_count = len(candidates)
+        validated_images = [x for x in candidates if x.kind == "image"]
         candidates = choose_editorial_media(candidates,
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
+        if any(x.kind == "video" for x in candidates) and validated_images:
+            photo = choose_editorial_media(validated_images, str(_v(article, "title", "")), str(_v(article, "raw_text", "")))
+            fallback_items = tuple(MediaItem(x.kind, x.url) for x in photo[:1])
         if original_candidate_count > len(candidates):
             counts = dict(drop_reasons)
             counts["single_lead_selection_2357"] = original_candidate_count - len(candidates)
             drop_reasons = tuple(sorted(counts.items()))
-        # A direct uploaded video does not need a second video footer. An
-        # unrelated secondary player must not accompany the selected image.
-        if candidates and not any(x.kind == "image" and getattr(x, "context", "") == "youtube video preview" for x in candidates):
-            if any(x.kind == "video" for x in candidates):
-                video_link = ""
-            elif not (getattr(prepared, "primary_video", None) is not None and
-                      getattr(prepared.primary_video, "kind", "") == "iframe"):
+        # Direct video and secondary embed need not depict the same thing.
+        # Do not attach a secondary player as if it were the selected video.
+        if any(x.kind == "video" for x in candidates):
+            video_link = ""
+        elif candidates and not any(x.kind == "image" and getattr(x, "context", "") == "youtube video preview" for x in candidates):
+            if not (getattr(prepared, "primary_video", None) is not None and
+                    getattr(prepared.primary_video, "kind", "") == "iframe"):
                 video_link = ""
         seen: set[str] = set()
         for item in candidates:
@@ -310,6 +324,7 @@ def build_publication_media_bundle(
         filtered_media_count=max(0, raw.count - len(chosen)),
         media_validation_error=validation_error,
         drop_reasons=drop_reasons,
+        video_fallback_items=fallback_items,
     )
 
 def media_asset_keys(values: Any) -> set[str]:

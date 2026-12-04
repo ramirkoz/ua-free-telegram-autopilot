@@ -140,6 +140,9 @@ def distinct_event_reason(current,prior):
     if h and h==field(prior,'content_hash'): return ''
     a,b=source(current),source(prior)
     if not a or not b or a==b: return ''
+    from .editorial_integrity_2379 import distinct_aid_reason
+    if distinct := distinct_aid_reason(current, prior):
+        return distinct
     if _tree(a) and _tree(b) and _tree_progress(a)-_tree_progress(b):
         return '2378 new confirmed civic milestone'
     sa,sb=_scope(current,a),_scope(prior,b)

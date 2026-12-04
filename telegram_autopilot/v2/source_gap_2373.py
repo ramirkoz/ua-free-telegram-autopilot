@@ -2,12 +2,19 @@
 import re
 GAP=re.compile(r'(?iu)\b(?:у\s+(?:наведеній\s+інформації|повідомленні|матеріалі|статті|джерелі)\s+не\s+(?:вказан\w*|уточнен\w*|уточню\w*|зазначен\w*|повідомл\w*|наведен\w*)|(?:джерело|матеріал)\s+не\s+містить\s+(?:подробиць|деталей|інформації))')
 GUIDANCE="Не описуй відсутні у джерелі деталі («у повідомленні не вказано», «у наведеній інформації не уточнюють»). Передай лише змістовні підтверджені факти. Зберігай важливу реальну невизначеність та атрибуцію; не вигадуй відсутні факти."
+from .editorial_integrity_2380 import GUIDANCE as PLACEHOLDER_GUIDANCE
+GUIDANCE += " " + PLACEHOLDER_GUIDANCE
 def issue(text):
+    from .editorial_integrity_2380 import placeholder_issue
+    if reason := placeholder_issue(text): return reason
     return 'SOURCE_GAP_2373: службовий коментар про відсутні дані' if GAP.search(text or '') else ''
 def clean_tail(text,minimum):
     # Only remove a complete terminal sentence with no factual assertion.
     # Leave quoted content and sentences with numbers or substantive uncertainty intact.
+    from .editorial_integrity_2380 import remove_empty_attribute_tail
     s=str(text or '').strip()
+    repaired=remove_empty_attribute_tail(s)
+    if repaired!=s and len(repaired)>=minimum: s=repaired
     m=re.search(r'(?:[.!?]\s+)([^.!?]+[.!?])$',s)
     if not m or not GAP.search(m.group(1)): return s
     tail=m.group(1)

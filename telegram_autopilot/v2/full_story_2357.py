@@ -41,3 +41,20 @@ def final_story_loss_2357(draft: str, final: str, hard: int) -> str:
     if _CAVEAT.search(draft) and not _CAVEAT.search(final) and after < before:
         return "FINAL_STORY_LOSS_2357: втрачено застереження або невизначеність"
     return ""
+
+
+def missing_incident_resolution_2381(source: str, final: str) -> str:
+    """High-precision control for confirmed incident outcomes, not all viral stories.
+
+    The 4 Dec Costco story had a police statement about the stopped fight,
+    minor injuries, no arrests and an ongoing investigation; the published copy
+    stopped at the scene. Require at least one source-stated resolution anchor,
+    never all peripheral details. Existing fact QA checks the supplied anchor.
+    """
+    s=str(source or '')
+    # Require same narrow source passage, not unrelated links or another incident.
+    s=re.split(r'(?im)^\s*related\s*$',s,maxsplit=1)[0]
+    match=re.search(r'(?is)\bpolice\b.{0,500}\b(?:no arrests (?:had been|were|have been) made|no one (?:was|has been) arrested)\b.{0,180}\b(?:investigation (?:was|is) ongoing|investigation continues)\b',s)
+    if not match or not re.search(r'(?i)\b(?:fight|brawl|altercation|violence)\b',s[:4000]):return ''
+    if re.search(r'(?iu)(?:\b(?:арешт\w*|затрим\w*)\s+не\s+було\b|\bнікого\s+не\s+(?:затримал\w*|заарештувал\w*)|\b(?:розслідуван\w*|слідств\w*)\s+(?:трива\w*|продовжу\w*)|\b(?:поліц\w*|правоохорон\w*)\b[^.!?]{0,150}\b(?:припинил\w*|закінчил\w*|завершил\w*|прибул\w*|приїхал\w*)|\b(?:незначн\w*|легк\w*)\s+(?:травм\w*|ушкоджен\w*))',str(final or '')):return ''
+    return 'INCIDENT_RESOLUTION_MISSING_2381: джерело містить підтверджене завершення інциденту та реакцію поліції, а текст обривається на самій події'

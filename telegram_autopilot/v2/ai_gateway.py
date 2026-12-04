@@ -310,6 +310,10 @@ def _rc111_qa_signature(error: Exception) -> str:
         return "repeated_word"
     if "ai додав число" in low:
         return "invented_number"
+    if "ai додав назву/модель" in low:
+        return "invented_name"
+    if "editorial_placeholder_leak_2380" in low:
+        return "placeholder_leak"
     if "source-body qa" in low or "атрибуц" in low or "джерело має лишатися тільки у footer" in low:
         return "source_attribution"
     if "суцільна стіна" in low or "надто довгий абзац" in low:
@@ -1321,8 +1325,10 @@ class AIGateway:
                         actual_openrouter_usd=cost)
                     paid_spend_232 += cost
                     transport_attempts += 1
+                    from ..video_recovery_2381 import completion_failure_kind
                     event("ai", "failed completion usage recorded 2370", provider=provider, model=failed_model,
-                          purpose=purpose, article_id=current_ai_article()[1], actual_openrouter_usd=cost)
+                          purpose=purpose, article_id=current_ai_article()[1], actual_openrouter_usd=cost,
+                          failure_kind_2381=completion_failure_kind(exc))
                 # lock is already released by the inner finally for call failures.
                 failures.append(f"{slot.label}: {exc}")
                 self._note_contract_outcome(purpose, slot.model, ok=False, error=exc)
@@ -1341,7 +1347,9 @@ class AIGateway:
                     provider_suppressed.add(provider)
                     event("ai", "reasoning-only Cloudflare route skipped for this task",
                           provider=provider, model=slot.model, purpose=str(purpose or "content"))
-                event("ai", "route failed", provider=provider, model=slot.model, state=str(state), purpose=str(purpose or "content"), detail=str(exc)[:600])
+                from ..video_recovery_2381 import completion_failure_kind
+                event("ai", "route failed", provider=provider, model=slot.model, state=str(state), purpose=str(purpose or "content"), detail=str(exc)[:600],
+                      article_id=current_ai_article()[1], failure_kind_2381=completion_failure_kind(exc))
                 continue
 
         for provider in configured:

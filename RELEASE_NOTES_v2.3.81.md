@@ -1,0 +1,12 @@
+# UA FREE Telegram Autopilot 2.3.81 — Video Recovery & Media Fidelity
+
+Operator candidate assembled from the exact 2.3.80 Windows Portable archive (verified SHA256). No native Windows rebuild. Python sources updated; existing runtime binaries unchanged.
+
+Implemented:
+- Keep the original scoped video evidence when the durable one-lead selection trims normal media blocks. Source URL/title binding, no adjacent-media borrowing, and no re-selection for protected delivery receipts.
+- Article-scoped HTML5 video/src and nested video source, lazy source attributes, JSON-LD VideoObject contentUrl with video MIME, item-level RSS/Atom video enclosures retained with verified page metadata. Ignore image/audio source elements. Proven central direct video wins over an image; independent image validation and source widget guards retained.
+- Bounded exact-page recovery even when a verified video link exists; validated image fallback before any send if direct web video cannot be prepared. Do not replace Telegram albums or weaken exact source media parity. Source-bound public TikTok URL recognition; YouTube/Vimeo retain verified links; do not attempt restricted player downloads. Basic MP4/MOV/WebM container header checks for web uploads, not complete codec/playback validation. Existing 45 MB safe upload cap remains.
+- Distinguish VIDEO_LINK_ONLY and VIDEO_EXPECTED_NOT_DELIVERED; report selected/prepared/published video counts, failed video preparation, bounded recent-log summary. Historical resumed media type is unknown, not newly verified.
+- Source-grounded reader guidance; deterministic narrow incident-resolution control (#1633) and old-utility-commentary veto (#6670). Preserve genuine short evacuation facts (#6669). Empty-provider-output classification and disjoint 24-hour cost partition. Existing selector reuse and retry/budget controls retained.
+
+Validation: 44 local tests passed (24 previous 2.3.80 controls + 20 new tests); includes real temporary SQLite snapshot/UNKNOWN safety, mocked exact page hydration, source controls, media ordering, telemetry and container checks. Full suite, native Windows CI, Defender and operator LIVE acceptance not performed. No claim of guaranteed download, HLS mux/transcode, authenticated third-party video API integration, cross-platform playback, reduced rejected-spend target or actual live improvement. No new provider credentials/dependencies, no automatic replay, no schema migration, no model/budget/cadence/source settings changes, no Content Tool changes. Full portable contains no operator Data.

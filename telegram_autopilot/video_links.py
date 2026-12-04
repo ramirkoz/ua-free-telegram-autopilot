@@ -5,6 +5,7 @@ may be passed to publication. No page-wide search or related-story scraping.
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -33,6 +34,10 @@ def canonical_video_url(url: str) -> str:
         ident = parts[-1] if parts else ""
         if ident.isdigit() and len(ident) <= 20:
             return f"https://vimeo.com/{ident}"
+    if host in {"www.tiktok.com", "tiktok.com", "m.tiktok.com"}:
+        match = re.fullmatch(r"(@[A-Za-z0-9_.]{1,64})/video/(\d{10,25})", path)
+        if match:
+            return f"https://www.tiktok.com/{match.group(1)}/video/{match.group(2)}"
     return ""
 
 

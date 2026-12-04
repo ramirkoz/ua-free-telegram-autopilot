@@ -200,7 +200,14 @@ def live_now_exclusion(channel: ChannelConfig, article: Any) -> str:
         r"\b(летить|летів|пролетів|пролітає|рухаєть\w*|рух\w*|курс\w*|напрям\w*)\b.{0,120}\b(бпла|дрон\w*|ракета|шахед\w*|мопед\w*|повітрян\w*\s+ціл\w*)",
         r"\b(зафіксували|побачили|чути|видно)\b.{0,120}\b(летить|пролетів|рух\w*|мопед\w*|бпла|дрон\w*|ракета|шахед\w*)",
     )
-    if any(re.search(pattern, low, re.I) for pattern in patterns):
+    from .editorial_integrity_2379 import completed_rescue
+    threat_text = low
+    if getattr(channel, "id", None) == 3 and completed_rescue(article):
+        # Only suppress the retrospective hazard clause; actual alert patterns
+        # elsewhere in the source remain authoritative.
+        threat_text = re.sub(r"(?iu)\bпопри\s+загрозу\s+(?:повторн\w*\s+)?атак\w*\s+(?:(?:fpv|фпв)[-– ]?)?дрон\w*\b", "", low)
+        threat_text = re.sub(r"(?iu)під\s+час\s+руху\s+через\s+небезпечн\w*\s+ділянк\w*", "", threat_text)
+    if any(re.search(pattern, threat_text, re.I) for pattern in patterns):
         return "Оперативна live-now подія, що втрачає актуальність у 15-хвилинному циклі моніторингу"
 
     war_context = any(token in low for token in (

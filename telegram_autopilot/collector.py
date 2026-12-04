@@ -338,7 +338,12 @@ def parse_rss(xml_bytes: bytes) -> list[CollectedArticle]:
                 media.append(url)
         if not guid or not (title or text):
             continue
-        items.append(CollectedArticle(guid[:1000], title or text[:180] or "Без заголовка", link, text, published, media[:24]))
+        item = CollectedArticle(guid[:1000], title or text[:180] or "Без заголовка", link, text, published, media[:24])
+        from .video_recovery_2381 import rss_video_blocks
+        video_blocks = rss_video_blocks(node, link)
+        if video_blocks:
+            item.article_layout_json = json.dumps({"blocks": video_blocks}, ensure_ascii=False)
+        items.append(item)
     return items
 
 
@@ -389,7 +394,8 @@ def _enrich_article(item: CollectedArticle, *, timeout: float = 12.0, reader_fal
         if len(extracted.text) > len(item.raw_text):
             item.raw_text = extracted.text
         if extracted.layout_json:
-            item.article_layout_json = extracted.layout_json
+            from .video_recovery_2381 import merge_rss_video_layout
+            item.article_layout_json = merge_rss_video_layout(extracted.layout_json, item.article_layout_json)
         if (not item.title or item.title == "Без заголовка") and extracted.title:
             item.title = extracted.title
         # Once the actual article page is available, trust its structurally filtered

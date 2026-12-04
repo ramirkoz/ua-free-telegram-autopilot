@@ -69,7 +69,14 @@ def source_reason(channel: Any, article: Any) -> str:
     if reason := compilation_reason(article):
         return reason
     r = role(channel)
+    from .editorial_integrity_2379 import editorial_reason, regional_reason
+    if r in ('science', 'creative') and (reason := editorial_reason(article)):
+        return reason
+    if r == 'regional' and (reason := regional_reason(article)):
+        return reason
     if r == 'regional':
+        from .editorial_integrity_2380 import regional_reason as integrity_2380
+        if reason := integrity_2380(article): return reason
         from .regional_integrity_2376 import source_reason as integrity_reason
         from .editorial_integrity_2377 import source_reason as integrity_2377
         from .regional_integrity_2378 import source_reason as integrity_2378
@@ -117,7 +124,7 @@ def copy_guidance(channel: Any) -> str:
         return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай із підтвердженої цікавої ідеї, яку хочеться переказати; не перетворюй текст на опис товару. ПРІОРИТЕТ 2.3.68: збережи підтверджену ціну продукту з валютою та дату релізу, якщо вони є у SOURCE. Не вигадуй, не конвертуй, не округлюй. Ціна доречна; прибирай лише рекламні заклики, промокоди, купівельні посилання. Поясни оригінальний дизайн навіть якщо немає технічної інновації.'
     if role(channel) == 'science':
         return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай з конкретного підтвердженого факту, який хочеться переказати, без клікбейту. Перше речення про новий факт для широкої аудиторії. Несуттєве невідоме скорочення прибери або поясни функцію тільки за SOURCE; не вигадуй розшифрування.'
-    return selector_guidance(channel) if role(channel) == 'regional' else ''
+    return (selector_guidance(channel) + ' Перевіряй числовий масштаб та одиниці виміру; при суперечності в першоджерелі не вгадуй правильну суму. Не повторюй неоднозначне подвійне масштабування, наприклад 35 550 тисяч грн. Якщо сума невідома, збережи інші підтверджені факти, а не вигадуй число.') if role(channel) == 'regional' else ''
 
 # Single unambiguous USD retail amount; multi-product prices or ambiguous
 # currencies remain an editorial instruction, not a hard guessed association.
@@ -131,7 +138,8 @@ def _amounts(text: str) -> set[str]:
 
 def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     from .editorial_integrity_2377 import copy_issues as integrity_2377
-    new_issues = integrity_2377(role(channel), article, text)
+    from .editorial_integrity_2379 import chronology_issues
+    new_issues = (*integrity_2377(role(channel), article, text), *(chronology_issues(article, text) if role(channel) in ('science', 'creative') else ()))
     if role(channel) == 'creative':
         raw = re.split(r'(?i)Read Full Article|What to Read Next|Related Stories', field(article, 'raw_text'), maxsplit=1)[0]
         amounts = _amounts(raw)
@@ -141,5 +149,6 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
         from .numeric_schedule_2313 import schedule_row_issues_2368
         from .regional_integrity_2376 import copy_issues as integrity_issues
         from .regional_integrity_2378 import copy_issues as integrity_2378
-        return (*schedule_row_issues_2368(field(article,'raw_text'), text), *integrity_issues(article, text), *new_issues, *integrity_2378(article, text))
+        from .editorial_integrity_2379 import numeric_issues
+        return (*numeric_issues(article, text), *schedule_row_issues_2368(field(article,'raw_text'), text), *integrity_issues(article, text), *new_issues, *integrity_2378(article, text))
     return new_issues
