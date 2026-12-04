@@ -448,6 +448,9 @@ def event_fingerprint_same_event(
     and normalized facts.
     """
     if monitoring_profile:
+        from .regional_integrity_2378 import distinct_event_reason
+        if distinct := distinct_event_reason(current, candidate):
+            return False, distinct
         # 2.3.49: a rescue republished tomorrow is the same incident when
         # independent source-owned rescue, injury, method, terrain and place
         # agree. This runs before English/title/numeric overlap shortcuts.
@@ -1055,6 +1058,10 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
         best_strength = -1.0
         best_summary = ""
         for candidate in candidates:
+            if channel_id == 3 and channel is not None and channel.mode == ChannelMode.MONITORING:
+                from .regional_integrity_2378 import distinct_event_reason
+                if distinct_event_reason(current, candidate):
+                    continue
             from .compilation_2375 import compilation_reason
             if compilation_reason(candidate):
                 continue

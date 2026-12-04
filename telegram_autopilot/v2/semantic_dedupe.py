@@ -262,6 +262,9 @@ def semantic_same_event(current: Any, candidate: Any) -> tuple[bool, str]:
     the same concrete study/court case/event while refusing broad same-topic stories
     that merely share a product or category.
     """
+    from .regional_integrity_2378 import distinct_event_reason
+    if distinct := distinct_event_reason(current, candidate):
+        return False, distinct
     # Repeated breaking incidents can use almost identical wording many hours apart.
     # Keep clearly separated cross-source incidents distinct unless hard identity
     # evidence says they are literally the same source item.

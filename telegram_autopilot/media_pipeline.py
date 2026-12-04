@@ -64,6 +64,7 @@ class PreparedMedia:
     page_declared: bool = False
     # A thumbnail can live in the article DOM but link to a different story.
     linked_page_url: str = ""
+    video_provenance: str = ""
 
     @property
     def filename(self) -> str:
@@ -93,7 +94,7 @@ class PreparedArticleMedia:
     @property
     def video_link(self) -> str:
         item = self.primary_video
-        return _canonical_video_link(item.url) if item is not None else ""
+        return _canonical_video_link(item.url) if item is not None and item.kind == "iframe" else ""
 
     @property
     def telegram_direct_video(self) -> PreparedMedia | None:
@@ -159,6 +160,10 @@ def _youtube_id(url: str) -> str:
 
 
 def _canonical_video_link(url: str) -> str:
+    from .video_links import canonical_video_url
+    canonical = canonical_video_url(url)
+    if canonical:
+        return canonical
     video_id = _youtube_id(url)
     if video_id:
         return f"https://www.youtube.com/watch?v={video_id}"
@@ -558,7 +563,9 @@ def _layout_items(layout_json: str, fallback_urls: list[str]) -> tuple[PreparedM
             parsed_video = valid_public_media(featured_video_raw)
             if parsed_video:
                 video_kind, video_url = parsed_video
-                body.append(PreparedMedia(0, video_kind, video_url, position=0.0, featured=True, context="featured video"))
+                diagnostics = layout.get("media_diagnostics") or {}
+                provenance = str(diagnostics.get("video_provenance") or "") if isinstance(diagnostics, dict) else ""
+                body.append(PreparedMedia(0, video_kind, video_url, position=0.0, featured=True, context="featured video", video_provenance=provenance))
         declared_assets = {str(x) for x in (layout.get("page_image_assets") or []) if str(x)}
         blocks = layout.get("blocks")
         if isinstance(blocks, list):
@@ -584,6 +591,7 @@ def _layout_items(layout_json: str, fallback_urls: list[str]) -> tuple[PreparedM
                     position=max(0.0, min(1.0, position)), width=width, height=height,
                     gallery=bool(block.get("gallery")),
                     schema_verified=bool(block.get("schema_verified")),
+                    video_provenance=str(block.get("video_provenance") or ""),
                     linked_page_url=str(block.get("linked_page_url") or "")[:3000],
                     page_declared=bool(
                         kind == "image" and max(0.0, min(1.0, position)) <= _LEAD_POSITION

@@ -267,8 +267,10 @@ class SupervisorService:
                     filtered_articles += 1
             except Exception:
                 continue
+        from .video_observability_2381 import recent_video_outcomes
         return {
             "lost_last_60m": len(lost), "items": lost[:20],
+            "video_outcomes_2381": recent_video_outcomes(self.logs_dir),
             "telegram_filter_last_60m": {
                 "articles": filtered_articles, "raw_candidates": raw_candidates,
                 "discarded_non_content": discarded_non_content,

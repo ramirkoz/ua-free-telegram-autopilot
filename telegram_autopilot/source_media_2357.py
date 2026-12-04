@@ -12,6 +12,10 @@ def video_has_story_proof(item, title: str, article_text: str) -> bool:
     # in the article or a gallery flag alone is never proof.
     if item.linked_page_url and not (item.schema_verified or item.featured):
         return False
+    from .video_recovery_2381 import central_video_signal
+    if (item.kind == "video" and getattr(item, "video_provenance", "") in {"article_html5", "jsonld_video", "bound_page_video", "rss_enclosure"}
+            and not item.linked_page_url and central_video_signal(title, article_text)):
+        return True
     if title_hits >= 2 or (title_hits >= 1 and body_hits >= 3):
         return True
     if item.schema_verified and (title_hits >= 1 or body_hits >= 2):
@@ -44,6 +48,11 @@ def choose_editorial_media(candidates, title: str, article_text: str):
             s += 35 if _video_story_signal(title, "") else -10
         return (s, -x.position, x.width * x.height)
     ranked = sorted(items, key=score, reverse=True)
+    from .video_recovery_2381 import central_video_signal
+    if central_video_signal(title, article_text):
+        videos = [x for x in ranked if x.kind == "video" and video_has_story_proof(x, title, article_text)]
+        if videos:
+            return videos[:1]
     # Exceptional two-image comparison only if the source explicitly frames it
     # as such and independently labels both before and after.
     if _COMPARISON.search(title):

@@ -146,6 +146,12 @@ def economics_snapshot(store: Any, *, now: datetime|None = None) -> dict[str,Any
         'charged_by_model':{k:_round_cost(v) for k,v in by_model.items()},
         'rejected_article_cost_confirmed':_round_cost(wasted_rejected),
         'charged_to_articles_not_delivered_in_24h':_round_cost(spending_on_undelivered),
+        'cost_partition_2381': {
+            'delivered_in_window_usd': _round_cost(sum(v for a,v in by_article.items() if a in delivered_24)),
+            'rejected_undelivered_usd': _round_cost(sum(v for a,v in by_article.items() if a not in delivered_24 and states.get(a)=='REJECT')),
+            'other_undelivered_usd': _round_cost(sum(v for a,v in by_article.items() if a not in delivered_24 and states.get(a)!='REJECT')),
+            'unattributed_usd': _round_cost(unassigned),
+            'note': 'Current decision and receipt partition; not a breakdown of failed provider attempts.'},
         'calendar_days':daily,'alerts':alerts,
         'quality_approved_count':None,
         'note':'Historic usage lacks article IDs; delivery is not editorial approval; uncommitted drafts may publish later',

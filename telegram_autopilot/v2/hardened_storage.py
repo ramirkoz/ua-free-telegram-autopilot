@@ -97,6 +97,11 @@ class HardenedV2Store(V2Store):
         if channel is None or channel.mode != ChannelMode.EDITORIAL:
             return False
 
+        if str(row["stage"]) in {"PUBLISHED", "ARCHIVED"}:
+            return False
+        journal = self.delivery_journal(article_id)
+        if str(journal.get("state") or "") in {"SENDING", "UNKNOWN", "ACKNOWLEDGED", "COMMITTED"} or (self.telegram_delivery_state(article_id) or {}).get("media_message_ids"):
+            return False
         selected = build_publication_media_bundle(channel, row)
         chosen = selected.items[0] if selected.items else None
         next_media_list = [chosen.encoded] if chosen is not None else []
@@ -107,6 +112,11 @@ class HardenedV2Store(V2Store):
             layout = {}
         if not isinstance(layout, dict):
             layout = {}
+
+        from ..video_recovery_2381 import preserve_video_source_snapshot
+        if str(layout.get("source_kind") or "").casefold() != "telegram" and str(row["stage"]) not in {"PUBLISHED", "ARCHIVED"}:
+            preserve_video_source_snapshot(layout, str(row["canonical_source_url"] or row["source_url"] or ""),
+                                          str(row["title"] or ""), str(row["raw_text"] or ""))
 
         # Keep exactly the same selected item in both durable representations.
         # RC19 truncated media_json and layout independently, which could preserve A

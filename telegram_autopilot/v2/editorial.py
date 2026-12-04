@@ -224,7 +224,8 @@ def _postfactum_security_policy(channel: ChannelConfig, article: Any) -> str:
         r"(?:атакувал\w*|атак\w*|обстрілял\w*|завдал\w*\s+удар\w*))",
         source,
     )
-    if completed or result:
+    from .regional_integrity_2378 import confirmed_local_damage
+    if completed or result or (channel.id == 3 and confirmed_local_damage(article)):
         return ""
     # 2.3.23: an operational signal is short. A long narrative that merely
     # mentions drones or an attack (an escape from occupation, a rescue, a
@@ -673,7 +674,9 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
     ):
         return "MONITORING_UNSETTLED_EVENT"
     if re.search(r"(?iu)\bмолні(?:я|ї)\b", clean):
-        return "MONITORING_CONTEXT_MISSING"
+        from .regional_integrity_2378 import confirmed_local_damage
+        if channel.id != 3 or not confirmed_local_damage(article):
+            return "MONITORING_CONTEXT_MISSING"
     # Catch abbreviated live alerts such as "Вибухи у Запоріжжі", which
     # have no actionable verified outcome even if the final text invents one.
     postfactum = _postfactum_security_policy(channel, article)
@@ -1146,6 +1149,11 @@ def validate_writer_output(
     reader_issue = final_reader_issue(article, value)
     if reader_issue:
         raise ValueError(reader_issue)
+    from .full_story_2357 import missing_incident_resolution_2381
+    if str(_v(article, "channel_id", "")) == "2":
+        resolution = missing_incident_resolution_2381(str(_v(article, "raw_text", "")), value)
+        if resolution:
+            raise ValueError(resolution)
     analysis_issues = _unsupported_analysis_claims(article, value)
     if analysis_issues:
         raise ValueError("Fact Grounding QA: " + "; ".join(analysis_issues))
@@ -1292,7 +1300,10 @@ def _practical_literals(article: Any) -> list[tuple[str, str]]:
     seen: set[str] = set()
     for value in actionable_source_urls(source, source_name=source_name, excluded_urls=article_non_actionable_urls(article)):
         if value not in seen:
-            seen.add(value); out.append(("Переглянути відео" if ("youtube.com" in value or "youtu.be" in value or "vimeo.com" in value) else "Деталі/реєстрація", value))
+            from ..fact_guard import official_petition_url
+            label = ("Петиція" if official_petition_url(value) else
+                     "Переглянути відео" if ("youtube.com" in value or "youtu.be" in value or "vimeo.com" in value) else "Деталі/реєстрація")
+            seen.add(value); out.append((label, value))
     for email in re.findall(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", source, flags=re.I):
         if email not in seen:
             seen.add(email); out.append(("Email", email))
@@ -1395,6 +1406,10 @@ def prepublish_quality_issues(channel: ChannelConfig, article: Any, text: str) -
         issues.extend(mixed_topic_issues_2316(article, value))
     from .live_editorial_integrity_239 import final_integrity_issues
     issues.extend(final_integrity_issues(article, value))
+    if channel.mode == ChannelMode.EDITORIAL and int(channel.id) == 2:
+        from .full_story_2357 import missing_incident_resolution_2381
+        resolution = missing_incident_resolution_2381(str(_v(article, "raw_text", "")), value)
+        if resolution: issues.append(resolution)
     # Independent final publish-boundary language sentinel. Run BEFORE source
     # and fact checks so another issue cannot mask a nonword that would be sent.
     issues.extend("Жорсткий мовний QA: " + item for item in final_language_blockers(value))
@@ -2440,7 +2455,7 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
         prompt = f"""Ти єдиний автор Telegram-поста. Напиши природною українською. Використовуй ТІЛЬКИ SOURCE та SOURCE NAME. Не вигадуй фактів, чисел, назв або причинності. Не додавай source footer: його додасть система.
 СТРУКТУРА: якщо фінальний текст має 350+ символів, обов'язково поділи його щонайменше на 2 короткі смислові абзаци; типовий редакторський пост — 2–3 абзаци, орієнтир 500–850 символів за наявності змісту. Не пиши суцільну стіну тексту. Не використовуй штучні повтори літер або пунктуації.{monitoring_rule}{named_source_style}
 {reader_rules if not (regional_dispatch_2367(channel) or channel.id in (1,2)) else 'Почни з головного підтвердженого факту. Поясни учасників, механізм та наслідки простими словами; важливі обмеження, факти, причинність і атрибуцію збережи. Не додавай води або сторонніх тем.'}
-{WRITER_RULE if channel.id not in (1,2,3) else ''}
+{WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
 {reader_payoff_instruction if channel.id not in (1,2,3) else ''}
 {blueprint.prompt_block()}
 {story_brief.prompt_block()}
@@ -2834,7 +2849,7 @@ SOURCE:
         from .ai_cost_2360 import COMBINED_EDITOR_RULE, save_review_receipt
         prompt = f"""Ти фінальний редактор українського Telegram-тексту перед автоматичною публікацією. Перевір факти за SOURCE, потім виправ мову, граматику, узгодження, ясність, повтори і структуру. Якщо DRAFT містить непідтверджені твердження, перепиши відповідний фрагмент ЗАНОВО з SOURCE, а не поліруй вигадку. Не додавай жодних нових фактів/чисел/назв. Не роздувай коротке джерело. Не додавай порад, моралей чи фраз про відсутні деталі, якщо їх немає у SOURCE. {source_attribution_instruction}Якщо текст уже добрий, поверни його без змін.
 {reader_rules if channel.id not in (1,2,3) else 'Виправ лише істотний недолік, збережи повну подію, факти, умови, застереження та природну мову. Не скорочуй і не переробляй заради синонімів.'}
-{WRITER_RULE if channel.id not in (1,2,3) else ''}
+{WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
 {COMBINED_EDITOR_RULE}
 {blueprint.prompt_block(final=True)}
 {story_brief.prompt_block(final=True)}

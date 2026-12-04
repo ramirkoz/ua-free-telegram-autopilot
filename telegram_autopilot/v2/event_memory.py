@@ -151,6 +151,9 @@ def _facts(row: Any) -> dict[str, Any]:
 
 
 def _relation(now_row: Any, prior_row: Any) -> str:
+    from .regional_integrity_2378 import distinct_event_reason
+    if distinct_event_reason(now_row, prior_row):
+        return ""
     relation = regional_relation_2372(now_row, prior_row)
     if relation:
         return relation

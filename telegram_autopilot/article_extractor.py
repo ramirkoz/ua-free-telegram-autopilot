@@ -197,6 +197,7 @@ class _ArticleHTMLParser(HTMLParser):
         self.featured_video = ""
         self.featured_video_poster = ""
         self.gallery_depths: list[int] = []
+        self.video_depths: list[int] = []
         self.page_image_candidates: list[dict[str, object]] = []
         self.explicit_gallery_candidates: list[dict[str, object]] = []
         self.explicit_gallery_signal = False
@@ -382,6 +383,8 @@ class _ArticleHTMLParser(HTMLParser):
                         self._finish_text_capture()
                         self.blocks.append({"type": "media", **candidate, "caption": "", "gallery": bool(self.in_gallery)})
             elif tag == "video":
+                if self.in_article:
+                    self.video_depths.append(self.depth)
                 poster = (values.get("poster") or values.get("data-poster") or values.get("data-poster-src") or "").strip()
                 if poster and not self.featured_video_poster:
                     poster_url = editorial_media_candidate(
@@ -391,27 +394,41 @@ class _ArticleHTMLParser(HTMLParser):
                     )
                     if poster_url:
                         self.featured_video_poster = encode_media("image", poster_url)
-                candidate = values.get("src", "")
+                candidate = next((values.get(key) for key in ("src", "data-src", "data-video-src", "data-lazy-src") if values.get(key)), "")
                 url = editorial_media_candidate(self.base_url, candidate, context=self._context())
                 if url:
                     self._finish_text_capture()
                     self.blocks.append({
                         "type": "media", "kind": "video", "url": url, "caption": "",
+                        "video_provenance": "article_html5" if self.in_article else "gallery_html5",
+                        "linked_page_url": self.links_by_depth[max(self.links_by_depth)] if self.links_by_depth else "",
                         "alt": " ".join((values.get("title") or values.get("aria-label") or "").split())[:500],
                         "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
                         "gallery": bool(self.in_gallery),
                     })
-            elif tag == "source":
-                candidate = values.get("src", "")
+            elif tag == "source" and self.video_depths and self.in_article and not (values.get("type") or "").casefold().startswith(("image/", "audio/")):
+                candidate = next((values.get(key) for key in ("src", "data-src", "data-video-src", "data-lazy-src") if values.get(key)), "")
                 url = editorial_media_candidate(self.base_url, candidate, context=self._context())
                 if url:
                     self._finish_text_capture()
                     self.blocks.append({
                         "type": "media", "kind": "video", "url": url, "caption": "",
+                        "video_provenance": "article_html5" if self.in_article else "gallery_html5",
+                        "linked_page_url": self.links_by_depth[max(self.links_by_depth)] if self.links_by_depth else "",
                         "alt": " ".join((values.get("title") or values.get("aria-label") or "").split())[:500],
                         "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
                         "gallery": bool(self.in_gallery),
                     })
+            elif tag == "blockquote" and "tiktok-embed" in (values.get("class") or "").casefold() and self.in_article:
+                from .video_links import canonical_video_url
+                candidate = canonical_video_url(values.get("cite") or "")
+                if candidate and candidate.startswith("https://www.tiktok.com/"):
+                    url = editorial_media_candidate(self.base_url, candidate, context=self._context())
+                    if url:
+                        self._finish_text_capture()
+                        self.blocks.append({"type":"media", "kind":"iframe", "url":url, "caption":"",
+                                            "alt":str(values.get("title") or values.get("aria-label") or "")[:500],
+                                            "context":self._context()[:800], "video_provenance":"article_social_embed"})
             elif tag == "iframe":
                 candidate = next((values.get(key) for key in ("src", "data-src", "data-lazy-src", "data-embed-url", "data-video-url", "data-url") if values.get(key)), "")
                 low = candidate.casefold()
@@ -473,6 +490,8 @@ class _ArticleHTMLParser(HTMLParser):
             self._finish_text_capture()
         if self.figure and int(self.figure.get("depth") or 0) == self.depth and tag == "figure":
             self._finish_figure()
+        if tag == "video" and self.video_depths and self.video_depths[-1] == self.depth:
+            self.video_depths.pop()
         if tag == "figcaption" and self.figcaption_depth == self.depth:
             self.figcaption_depth = 0
         if tag == "title":
@@ -553,6 +572,7 @@ def _normalize_layout(blocks: list[dict[str, object]], featured: str, featured_v
             "context": " ".join(str(block.get("context") or "").split())[:800],
             "linked_page_url": str(block.get("linked_page_url") or "")[:3000],
             "gallery": bool(block.get("gallery")),
+            **({"video_provenance": str(block.get("video_provenance"))} if block.get("video_provenance") else {}),
         })
         media_urls.append(encoded)
         if marker >= 24:
@@ -874,14 +894,14 @@ def _video_object_values(node: dict, base_url: str) -> tuple[str, str]:
         if not isinstance(value, str) or not value.strip():
             continue
         absolute = urljoin(base_url, value.strip())
-        low = absolute.casefold()
-        if any(host in low for host in ("youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "player.vimeo.com")):
+        from .video_links import canonical_video_url
+        if canonical_video_url(absolute):
             url = editorial_media_candidate(base_url, absolute, context="jsonld video")
             if url:
                 video = encode_media("iframe", url)
                 break
         path = urlsplit(absolute).path.casefold()
-        if path.endswith((".mp4", ".m4v", ".mov", ".webm")):
+        if path.endswith((".mp4", ".m4v", ".mov", ".webm")) or (key == "contentUrl" and str(node.get("encodingFormat") or "").casefold().startswith("video/")):
             url = editorial_media_candidate(base_url, absolute, context="jsonld video")
             if url:
                 video = encode_media("video", url)
