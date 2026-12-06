@@ -65,6 +65,8 @@ def _rc111_quality_retry_limit(detail: str) -> int:
     low=str(detail or "").casefold()
     if "ai додав назву/модель" in low or "editorial_placeholder_leak_2380" in low or "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
         return 1
+    if "не повернув природний український текст" in low or "empty assistant response" in low or "reasoning but no final content" in low:
+        return 1
     if "понад жорсткий ліміт" in low or "source-body qa" in low or "атрибуц" in low:
         return 1
     return 2

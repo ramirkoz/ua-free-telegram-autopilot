@@ -619,7 +619,7 @@ def _entry_has_video(entry: base.TelegramEntry) -> bool:
 # a missing video can become available after Telegram finishes uploading it.
 _EXACT_VIDEO_NEGATIVE_LOCK = Lock()
 _EXACT_VIDEO_NEGATIVE_UNTIL: dict[tuple[str, int], float] = {}
-_EXACT_VIDEO_NEGATIVE_TTL_S = 600.0
+_EXACT_VIDEO_NEGATIVE_TTL_S = 1800.0
 _EXACT_VIDEO_NEGATIVE_LIMIT = 512
 
 
@@ -688,7 +688,7 @@ def _hydrate_exact_video_post(username: str, entry: base.TelegramEntry) -> base.
         parser = StrictTelegramParser(username)
         parser.feed(response.body.decode("utf-8", errors="replace"))
         parser.close()
-        exact = next((x for x in parser.entries if base._post_number(x.post) == post_id), None)
+        exact = next((x for x in parser.entries if str(x.post).casefold() == f"{username}/{post_id}".casefold()), None)
         # No fallback to a differently identified single entry: the embed
         # can return a related/forwarded widget instead of the requested post.
         if exact is not None and _entry_has_video(exact):

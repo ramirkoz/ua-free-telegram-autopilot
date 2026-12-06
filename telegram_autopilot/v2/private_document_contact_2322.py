@@ -167,7 +167,8 @@ def no_announcement_reason_2322(article: Any) -> str:
     original = (_field(article, "title") + "\n" + _field(article, "raw_text"))[:10000]
     if not original.strip():
         return ""
-    if _LOST_FOUND.search(original) and not (
+    from .editorial_integrity_2383 import evidence_service
+    if _LOST_FOUND.search(original) and not evidence_service(original) and not (
         _DOCUMENT_REISSUE_SERVICE_2330.search(original)
         and _DOCUMENT_REISSUE_OPERATOR_2330.search(original)
         and not _ACTUAL_FOUND_RETURN_2330.search(original)

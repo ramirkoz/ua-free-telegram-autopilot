@@ -1183,7 +1183,11 @@ def validate_writer_output(
     # through "щоб вик". Never accept an unfinished generative fragment.
     # The source footer is appended separately; body must end on a sentence.
     from .numeric_schedule_2313 import exact_schedule_tail_2368
-    schedule_tail = regional_dispatch and exact_schedule_tail_2368(str(_v(article, "raw_text", "")), value)
+    from .editorial_integrity_2382 import exact_schedule_tail, exact_table
+    # Only exact source-rendered tables are exempt from prose repetition scoring.
+    verified_table = regional_dispatch and value == exact_table(article)
+    prose_for_scoring = value.split("\n\n", 1)[0] if verified_table else value
+    schedule_tail = regional_dispatch and (exact_schedule_tail_2368(str(_v(article, "raw_text", "")), value) or exact_schedule_tail(article, value))
     if not schedule_tail and re.search(r"[А-Яа-яІіЇїЄєҐґA-Za-z0-9]$", value) and not re.search(
         r"(?:https?://\\S+|[.!?…][\\)\\]»”'\"]*)$", value
     ) and not _source_owned_practical_tail(article, value):
@@ -1202,7 +1206,7 @@ def validate_writer_output(
         raise ValueError("Редакційний QA: пошкоджена серія пунктуації")
     if re.search(r"(?:\b(?:і|й|але|або|бо|що|через|після|до|для|з|із|на|у|в|та)\s*)$", value.casefold().rstrip()):
         raise ValueError("Останнє речення обірване")
-    hard_issues = hard_editorial_blockers(value)
+    hard_issues = hard_editorial_blockers(prose_for_scoring)
     if hard_issues:
         raise ValueError("Жорсткий QA: " + "; ".join(hard_issues[:4]))
     from .editorial_hard_floor import dispatch_sentence_reason_2367, fabricated_event_reason
@@ -1222,7 +1226,7 @@ def validate_writer_output(
     grammar_blockers = hard_grammar_blockers(value)
     if grammar_blockers:
         raise ValueError("Жорсткий граматичний QA: " + "; ".join(grammar_blockers[:4]))
-    readability = assess_rewrite(value, hard_limit=int(hard_max_chars or max_chars))
+    readability = assess_rewrite(prose_for_scoring, hard_limit=int(hard_max_chars or max_chars))
     if not readability.publishable:
         raise ValueError("Readability QA: " + "; ".join(readability.issues[:5]))
     issues = list(language_quality_issues(value)) + list(human_style_issues(value))
@@ -2325,7 +2329,10 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
             )
         if regional_dispatch_2367(channel):
             from .numeric_schedule_2313 import format_exact_schedule_2368
-            table = format_exact_schedule_2368(str(_v(article, "raw_text", "") or ""))
+            from .editorial_integrity_2382 import exact_table, table_contract
+            table = exact_table(article)
+            if not table and not table_contract(article)[0]:
+                table = format_exact_schedule_2368(str(_v(article, "raw_text", "") or ""))
             if table and len(table) <= validation_hard_max:
                 try:
                     # Existing QA and ordinary publisher/reader gate remain mandatory.
@@ -2340,6 +2347,11 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
                             draft_text=table, final_text=table, provider=selection.provider, model=selection.model)
                 except ValueError:
                     pass  # source formatting did not qualify; ordinary writer path
+        if channel.mode == ChannelMode.MONITORING:
+            from .editorial_integrity_2382 import recent_update_duplicate
+            duplicate = recent_update_duplicate(self.store, channel.id, int(_v(article, "id", 0) or 0), article)
+            if duplicate:
+                return EditorialOutcome(Decision.REJECT, reason="MONITORING_COMMITTED_UPDATE_DUPLICATE_2382")
         from .source_fact_card import build_source_fact_card
         from .story_brief_2355 import build_story_brief_2355
         story_brief = build_story_brief_2355(
@@ -2604,6 +2616,25 @@ SOURCE:
                 timeout_seconds=30, purpose="writer",
             )
         except GatewayExhausted as exc:
+            # Source-owned short civic report recovery; no extra paid call.
+            # Preserve all existing QA and ordinary READY reader/publisher gates.
+            if channel.mode == ChannelMode.MONITORING and int(channel.id) == 3 and not exc.provider_outage and not exc.congested:
+                from .editorial_integrity_2383 import exact_civic_report
+                from .source_fact_integrity import non_overridable_quality_issues
+                candidate = exact_civic_report(article)
+                if candidate:
+                    try:
+                        validator(candidate)
+                        issues = (*prepublish_quality_issues(channel, article, candidate),
+                                  *non_overridable_quality_issues(channel, article, candidate))
+                        if not issues:
+                            event("editorial", "source-owned civic report recovered 2383", channel_id=channel.id,
+                                  article_id=aid, ai_calls_saved=1)
+                            return EditorialOutcome(Decision.PUBLISH, reason=selection.reason,
+                                angle=selection.angle, fit_score=selection.fit_score,
+                                draft_text=candidate, final_text=candidate, provider="source", model="exact_civic_report_2383")
+                    except ValueError:
+                        pass
             # v2.3.21: one source-only salvage pass for invented numerals.
             # This does NOT weaken the validator or permit fabricated claims.
             if (economy_applies(channel) or exc.provider_outage or "AI додав число" not in str(exc)):
@@ -3121,6 +3152,9 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
         from .editorial_media_preflight_237 import ensure_media_for_editorial_writer
         article = ensure_media_for_editorial_writer(self.store, channel, article)
         written = self.write(channel, article, selection)
+        if written.decision == Decision.REJECT:
+            self.store.reject_editorial_article(article_id, written.reason)
+            return written
         if heartbeat is not None:
             try: heartbeat()
             except Exception: pass
