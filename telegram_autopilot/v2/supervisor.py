@@ -90,6 +90,8 @@ class SupervisorService:
         self._active_codes: set[str] = set()
         self._last_snapshot: dict[str, Any] = {}
         self._last_incidents: list[Incident] = []
+        from .video_runtime_2382 import RuntimeVideoCounter
+        self._video_runtime_2382 = RuntimeVideoCounter()
 
     @property
     def config(self) -> SupervisorConfig:
@@ -935,7 +937,8 @@ class SupervisorService:
             "dedupe_shadow": self._shadow_dedupe_snapshot(),
             "commercial_throughput": self._commercial_throughput_snapshot(),
             "commercial_topic_mix_7d": self._commercial_topic_mix_snapshot_258(),
-            "media": {**self._media_snapshot(), "recovery": self._media_recovery_snapshot()},
+            "media": {**self._media_snapshot(), "recovery": self._media_recovery_snapshot(),
+                      "video_runtime_2382": self._video_runtime_2382.snapshot(self.logs_dir, str(runtime.get("started_at") or ""))},
             "channel_stats": self._channel_stats(),
             "channel_settings": channel_settings,
             "database": self._database_status(),

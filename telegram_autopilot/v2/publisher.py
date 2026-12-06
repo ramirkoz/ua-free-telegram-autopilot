@@ -873,6 +873,13 @@ class Publisher:
                       duplicate_of=incident_duplicate)
                 return "DUPLICATE_PUBLISHED"
         if channel.mode == ChannelMode.MONITORING:
+            from .editorial_integrity_2382 import recent_update_duplicate
+            repeat = recent_update_duplicate(self.store, channel_id, article_id, article)
+            if repeat:
+                self.store.mark_duplicate(article_id, repeat, "MONITORING_COMMITTED_UPDATE_DUPLICATE_2382")
+                event("publish", "2382 repeated confirmed update blocked", channel_id=channel_id,
+                      article_id=article_id, duplicate_of=repeat)
+                return "DUPLICATE_PUBLISHED"
             from .editorial_integrity_2380 import recent_delivered_duplicate
             delivered_duplicate = recent_delivered_duplicate(
                 self.store, channel_id, article_id, article,
