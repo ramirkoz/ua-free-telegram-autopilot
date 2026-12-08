@@ -48,6 +48,7 @@ _CONTRACT_FAILURE_MARKERS = (
     "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
+    "не повернув природний український текст", "ai повторив службову інструкцію промпту",
 )
 
 

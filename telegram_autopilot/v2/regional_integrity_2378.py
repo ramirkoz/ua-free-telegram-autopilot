@@ -140,6 +140,8 @@ def distinct_event_reason(current,prior):
     if h and h==field(prior,'content_hash'): return ''
     a,b=source(current),source(prior)
     if not a or not b or a==b: return ''
+    from .editorial_integrity_2383 import distinct_scope
+    if distinct_scope(a,b): return '2383 distinct explicitly located civilian and occupied-city incident scopes'
     from .editorial_integrity_2379 import distinct_aid_reason
     if distinct := distinct_aid_reason(current, prior):
         return distinct

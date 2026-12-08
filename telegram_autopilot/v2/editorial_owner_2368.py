@@ -69,12 +69,32 @@ def source_reason(channel: Any, article: Any) -> str:
     if reason := compilation_reason(article):
         return reason
     r = role(channel)
+    from .editorial_integrity_2386 import regional_reason as regional_2386
+    if r == 'regional' and (reason := regional_2386(article)):
+        return reason
+    if r in ('science','creative'):
+        from .source_integrity import headline_only_cards_2386
+        if reason := headline_only_cards_2386(article): return reason
     from .editorial_integrity_2379 import editorial_reason, regional_reason
     if r in ('science', 'creative') and (reason := editorial_reason(article)):
         return reason
     if r == 'regional' and (reason := regional_reason(article)):
         return reason
+    from .editorial_integrity_2385 import regional_reason as regional_2385
+    if r == 'regional' and (reason := regional_2385(article)):
+        return reason
+    from .editorial_integrity_2384 import creative_reason as creative_2384, regional_reason as regional_2384
+    if r == "creative" and (reason := creative_2384(article)):
+        return reason
+    if r == "regional" and (reason := regional_2384(article)):
+        return reason
+    from .editorial_integrity_2383 import creative_reason, regional_reason as regional_2383
+    if r == 'creative' and (reason := creative_reason(article)):
+        return reason
     if r == 'regional':
+        if reason := regional_2383(article): return reason
+        from .editorial_integrity_2382 import regional_source_reason as integrity_2382
+        if reason := integrity_2382(article): return reason
         from .editorial_integrity_2380 import regional_reason as integrity_2380
         if reason := integrity_2380(article): return reason
         from .regional_integrity_2376 import source_reason as integrity_reason
@@ -109,13 +129,13 @@ def source_reason(channel: Any, article: Any) -> str:
 def selector_guidance(channel: Any) -> str:
     if role(channel) in ('science', 'creative'):
         from .virality_2369 import guidance
-        return guidance(channel) + " 2.3.77: Відрізняй дату виходу статті від дати самої події. Давня історія або архівний концепт допустимі лише з новим підтвердженим приводом; не вважай передрук новиною. Не залишай порожні обіцянки пояснення, повтори одного факту чи каталог незалежних продуктів."
+        return guidance(channel) + " 2.3.77: Відрізняй дату виходу статті від дати самої події. Давня історія або архівний концепт допустимі лише з новим підтвердженим приводом; не вважай передрук новиною. Не залишай порожні обіцянки пояснення, повтори одного факту чи каталог незалежних продуктів. 2.3.82: якщо колекція цікава лише переліком речей і цін, REJECT ще до написання; справді незвичайна творча концепція, культурний або бізнесовий результат лишаються допустимими."
     from .compilation_2375 import GUIDANCE
     from .regional_integrity_2376 import GUIDANCE as REGIONAL_GUIDANCE
     return {
         'science': 'ПРІОРИТЕТ 2.3.68 CTRL+UA: тематична відповідність НЕ достатня. REJECT вузькі технічні розбори несправностей, схеми паяння, ремонт, налаштування, програмні інструкції без справді нової значущої технології або наукового результату. Навіть якісний матеріал для фахівців не є новиною для широкої аудиторії. Для PUBLISH причина й доказ мають назвати конкретну новизну та інтерес для звичайного читача. Не відсікай справжню складну науку.',
         'creative': 'ПРІОРИТЕТ 2.3.68 ПРОДАНО!: оригінальний візуальний дизайн, новинка з цікавою формою, матеріалами, кольоровим рішенням або колаборацією самі по собі є достатньою редакційною цінністю. Не вимагай технічного прориву, продажів або вірусності. Ціна та дата виходу є корисними фактами, НЕ причиною для REJECT. Відхиляй лише рутинні рекламні оголошення та каталоги без цікавої ідеї.',
-        'regional': 'ПРІОРИТЕТ 2.3.68 ГРОМАДИ: не служба онлайн-сповіщень. REJECT тривоги, відбої, поточний рух повітряних загроз, затори, оперативне перекриття/відновлення руху та інші хвилинні статуси навіть від офіційного джерела. REJECT усі новинні дайджести/підсумки дня чи тижня; не виділяй з них окремі новини. Не плутай з первинним офіційним звітом про підтверджені наслідки однієї події. REJECT фото без події, зокрема фото погоди з типовим закликом до обережності без підтверджених значущих наслідків або конкретних практичних обмежень. REJECT нагадування без нових фактів, протокольні заходи без результату та повідомлення про давні події без нового результату; дата публікації не є датою події. Приймай підтверджені наслідки, рішення, послуги, чинні графіки й планові зміни маршрутів. Одне повне речення достатньо.'
+        'regional': 'ПРІОРИТЕТ 2.3.68 ГРОМАДИ: не служба онлайн-сповіщень. REJECT тривоги, відбої, поточний рух повітряних загроз, затори, оперативне перекриття/відновлення руху та інші хвилинні статуси навіть від офіційного джерела. REJECT усі новинні дайджести/підсумки дня чи тижня; не виділяй з них окремі новини. Не плутай з первинним офіційним звітом про підтверджені наслідки однієї події. REJECT фото без події, зокрема фото погоди з типовим закликом до обережності без підтверджених значущих наслідків або конкретних практичних обмежень. REJECT нагадування без нових фактів, протокольні заходи без результату та повідомлення про давні події без нового результату; дата публікації не є датою події. Приймай підтверджені наслідки, рішення, послуги, чинні графіки й планові зміни маршрутів. Одне повне самодостатнє речення з конкретним фактом достатньо; підпис без події, неназвані наслідки або згадка про коментар без його змісту не є новиною.'
     }.get(role(channel), '') + ('\n' + GUIDANCE + '\n' + REGIONAL_GUIDANCE + '\n2.3.77: одна подія; відхиляй незалежні інциденти в одному джерелі. Для практичного повідомлення збережи конкретні тарифи, маршрути або інші необхідні умови. Участь у форумі без нового рішення чи результату не є новиною. 2.3.78: Не вважай саму адресу зупинки або номер маршруту подією; потрібна підтверджена дія чи наслідок. Розрізняй завершене пошкодження з конкретним місцем і поточну загрозу. Не додумуй подію за фото чи відео. Представлення громади та загальні наміри співпраці без конкретного результату не є новиною.' if role(channel) == 'regional' else '')
 
 
@@ -124,7 +144,8 @@ def copy_guidance(channel: Any) -> str:
         return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай із підтвердженої цікавої ідеї, яку хочеться переказати; не перетворюй текст на опис товару. ПРІОРИТЕТ 2.3.68: збережи підтверджену ціну продукту з валютою та дату релізу, якщо вони є у SOURCE. Не вигадуй, не конвертуй, не округлюй. Ціна доречна; прибирай лише рекламні заклики, промокоди, купівельні посилання. Поясни оригінальний дизайн навіть якщо немає технічної інновації.'
     if role(channel) == 'science':
         return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай з конкретного підтвердженого факту, який хочеться переказати, без клікбейту. Перше речення про новий факт для широкої аудиторії. Несуттєве невідоме скорочення прибери або поясни функцію тільки за SOURCE; не вигадуй розшифрування.'
-    return (selector_guidance(channel) + ' Перевіряй числовий масштаб та одиниці виміру; при суперечності в першоджерелі не вгадуй правильну суму. Не повторюй неоднозначне подвійне масштабування, наприклад 35 550 тисяч грн. Якщо сума невідома, збережи інші підтверджені факти, а не вигадуй число.') if role(channel) == 'regional' else ''
+    from .editorial_integrity_2386 import GUIDANCE as guidance_2386
+    return (guidance_2386 + "\n" + selector_guidance(channel) + ' Перевіряй числовий масштаб та одиниці виміру; при суперечності в першоджерелі не вгадуй правильну суму. Не повторюй неоднозначне подвійне масштабування, наприклад 35 550 тисяч грн. Якщо сума невідома, збережи інші підтверджені факти, а не вигадуй число.') if role(channel) == 'regional' else ''
 
 # Single unambiguous USD retail amount; multi-product prices or ambiguous
 # currencies remain an editorial instruction, not a hard guessed association.
@@ -139,7 +160,11 @@ def _amounts(text: str) -> set[str]:
 def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     from .editorial_integrity_2377 import copy_issues as integrity_2377
     from .editorial_integrity_2379 import chronology_issues
-    new_issues = (*integrity_2377(role(channel), article, text), *(chronology_issues(article, text) if role(channel) in ('science', 'creative') else ()))
+    from .editorial_integrity_2382 import copy_issues as integrity_2382
+    from .editorial_integrity_2384 import copy_issues as integrity_2384
+    from .editorial_integrity_2385 import regional_copy_issues as integrity_2385
+    from .editorial_integrity_2386 import copy_issues as integrity_2386
+    new_issues = (*integrity_2386(role(channel),article,text), *(integrity_2385(article,text) if role(channel)=="regional" else ()), *integrity_2384(role(channel), article, text), *integrity_2382(role(channel), article, text), *integrity_2377(role(channel), article, text), *(chronology_issues(article, text) if role(channel) in ('science', 'creative') else ()))
     if role(channel) == 'creative':
         raw = re.split(r'(?i)Read Full Article|What to Read Next|Related Stories', field(article, 'raw_text'), maxsplit=1)[0]
         amounts = _amounts(raw)

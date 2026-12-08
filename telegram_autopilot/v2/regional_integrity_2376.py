@@ -237,10 +237,10 @@ def recover_component(item, lookup):
     post = _post(item)
     if not post:
         return item
-    candidates = lookup([f'{post[0]}/{post[1]-1}', f'{post[0]}/{post[1]+1}'])
+    candidates = lookup([f'{post[0]}/{i}' for i in range(max(1,post[1]-20),post[1]+21) if i!=post[1]])
     for row in candidates:
         meta = fragment_meta(row)
-        if (meta.get('role') == 'anchor' and meta.get('component') == item.external_id
+        if (meta.get('role') == 'anchor' and (meta.get('component') == item.external_id or item.external_id in meta.get('components',[]))
                 and meta.get('anchor') == field(row,'external_id')):
             original = next((r for r in meta.get('records',[]) if r.get('external_id') == item.external_id), None)
             if not original or original.get('text') != item.raw_text or original.get('url') != item.url:

@@ -142,7 +142,7 @@ def strict_runtime_source_rejection_2367(
     source_published_at: str, runtime_started_at: str,
     source_last_successful_check_at: str = "", *,
     discovered_at: str | None = None, now: datetime | None = None,
-    rolling_window_hours: int = 0,
+    rolling_window_hours: int = 0, allow_prestart: bool = False,
 ) -> str:
     """Owner 2.3.67: no restart gap or inherited pre-start news.
 
@@ -151,6 +151,20 @@ def strict_runtime_source_rejection_2367(
     """
     source = _aware(source_published_at)
     started = _aware(runtime_started_at)
+    if allow_prestart and rolling_window_hours:
+        # 2.3.85 creative-only continuation: real age, verified timestamps,
+        # no delivery bypass. Discovery may precede a software restart.
+        current = now if now is not None else datetime.now().astimezone()
+        if current.tzinfo is None: return "CLOCK_UNVERIFIED"
+        if started is None: return "RUNTIME_START_UNVERIFIED"
+        if source is None: return "SOURCE_DATE_UNVERIFIED"
+        current_utc=current.astimezone(timezone.utc)
+        if source > current_utc+timedelta(minutes=2): return "SOURCE_DATE_IN_FUTURE"
+        if source < current_utc-timedelta(hours=max(1,min(24,int(rolling_window_hours)))): return "SOURCE_TOO_OLD_2321"
+        if discovered_at is not None:
+            discovered=_aware(discovered_at)
+            if not discovered or discovered>current_utc+timedelta(minutes=2): return "SOURCE_DISCOVERY_UNVERIFIED_2321"
+        return ""
     if source is not None and started is not None and source < started:
         return "SOURCE_PREDATES_RUNTIME_START"
     return restart_source_rejection(source_published_at, runtime_started_at, "",

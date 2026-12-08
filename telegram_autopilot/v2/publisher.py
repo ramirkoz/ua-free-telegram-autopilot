@@ -650,7 +650,7 @@ class Publisher:
                 str(article["source_published_at"] or ""), started_at,
                 str(checkpoints.get(str(article["source_id"]), "")),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
             )
             if stale_reason:
                 self.store.reject_editorial_article(article_id, "SOURCE_FRESHNESS:" + stale_reason)
@@ -873,6 +873,13 @@ class Publisher:
                       duplicate_of=incident_duplicate)
                 return "DUPLICATE_PUBLISHED"
         if channel.mode == ChannelMode.MONITORING:
+            from .editorial_integrity_2382 import recent_update_duplicate
+            repeat = recent_update_duplicate(self.store, channel_id, article_id, article)
+            if repeat:
+                self.store.mark_duplicate(article_id, repeat, "MONITORING_COMMITTED_UPDATE_DUPLICATE_2382")
+                event("publish", "2382 repeated confirmed update blocked", channel_id=channel_id,
+                      article_id=article_id, duplicate_of=repeat)
+                return "DUPLICATE_PUBLISHED"
             from .editorial_integrity_2380 import recent_delivered_duplicate
             delivered_duplicate = recent_delivered_duplicate(
                 self.store, channel_id, article_id, article,
@@ -1268,9 +1275,10 @@ class Publisher:
             )
             return "MEDIA_DOWNLOAD_RETRY" if retryable else "MEDIA_DOWNLOAD_FAILED"
 
-        if not prepared and channel.mode == ChannelMode.MONITORING and video_required_by_copy(
-            str(article["raw_text"] or ""), post_text
-        ):
+        if (channel.mode == ChannelMode.MONITORING
+                and not any(m.kind == "video" for m in prepared)
+                and not verified_videos
+                and video_required_by_copy(str(article["raw_text"] or ""), post_text)):
             # A news report promising source video cannot silently become bare
             # text merely because all transfers failed. Require manual review
             # rather than an unbounded media retry storm.

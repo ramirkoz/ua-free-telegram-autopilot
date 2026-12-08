@@ -1010,6 +1010,33 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
 
     title = " ".join(parser.title_chunks or article_parser.title_chunks).strip()
 
+    # 2.3.85: observed designboom/ZME page cards masqueraded as body.
+    # Trust only a complete Article.articleBody bound to the exact page URL;
+    # never select a recommended article or synthesize missing text.
+    from urllib.parse import urlsplit
+    host=(urlsplit(base_url).hostname or '').lower()
+    if host in {'designboom.com','www.designboom.com','zmescience.com','www.zmescience.com'}:
+        bodies=set()
+        for node in _jsonld_nodes(html):
+            if not (_node_types(node)&_ARTICLE_TYPES): continue
+            if not any(_same_article_url(base_url,urljoin(base_url,u)) for k in ('url','mainEntityOfPage','@id') for u in _node_url_candidates(node.get(k))): continue
+            headline=str(node.get('headline') or node.get('name') or '')
+            if title and headline and len(_meaningful_tokens(title)&_meaningful_tokens(headline)) < min(2,len(_meaningful_tokens(headline))): continue
+            body=node.get('articleBody')
+            if isinstance(body,str):
+                body=_clean_text(body)
+                if len(body)>=250 and len(re.findall(r'[.!?](?:\s|$)',body))>=2:
+                    bodies.add(body)
+        if len(bodies)==1:
+            text=next(iter(bodies))
+        elif len(re.findall(r'[.!?](?:\s|$)',text))<2:
+            text=''  # retain RSS body instead of replacing with page cards
+
+    if host in {'designboom.com','www.designboom.com','zmescience.com','www.zmescience.com'}:
+        from .v2.source_integrity import headline_only_cards_2386
+        if headline_only_cards_2386({'url':base_url,'title':title,'raw_text':text}):
+            text = ''
+
     # RC112: recover complete schema.org Article.image lists. Many campaign/design
     # publishers render a browser gallery from JSON/JS while the semantic HTML shows
     # only the hero. If the schema node is tied to this article, keep the full set.

@@ -167,6 +167,7 @@ def test_regional_end_to_end_writer_rejects_editor_shrink_and_keeps_verified_dra
             return SimpleNamespace(text=value,provider='fixture',model='fixture')
     gateway=FakeGateway()
     engine=EditorialEngine.__new__(EditorialEngine)
+    engine.store=SimpleNamespace()  # non-count-only report must not query duplicate storage
     engine.gateway=gateway
     engine.learning=SimpleNamespace(style_memory_block=lambda *args:'')
     article=art(source)

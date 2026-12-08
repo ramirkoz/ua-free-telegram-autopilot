@@ -76,3 +76,16 @@ def multi_story_page_cards_reason(article: Any) -> str:
         f"{len(heads)} unrelated headline/teaser pairs on single URL; "
         f"claimed title overlap={title_overlap:.2f}, not a verified article"
     )
+
+
+def headline_only_cards_2386(article):
+    """Observed ZME/designboom card-only failure; not a global length floor."""
+    url=_value(article,'canonical_source_url') or _value(article,'source_url') or _value(article,'url')
+    if (urlsplit(url).hostname or '').lower() not in {'zmescience.com','www.zmescience.com','designboom.com','www.designboom.com'}:return ''
+    raw=_value(article,'raw_text');title=_value(article,'title')
+    lines=[x.strip() for x in raw.splitlines() if x.strip()]
+    head=_tokens(title)
+    if len(head)<3:return ''
+    if 3<=len(lines)<=12 and all(15<=len(x)<=200 for x in lines) and sum(len(_tokens(x))>=3 for x in lines)>=3 and len(head & _tokens(raw))/len(head)<=0.4:
+        return 'EDITORIAL_HEADLINE_ONLY_PAGE_CARDS_2386'
+    return ''
