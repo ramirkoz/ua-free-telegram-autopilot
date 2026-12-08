@@ -118,7 +118,8 @@ def non_overridable_quality_issues(channel: Any, article: Any, final_text: str) 
             issues.append(reason)
     issues.extend(source_fact_issues(article, final_text))
     if channel.mode == ChannelMode.EDITORIAL:
-        reason = multi_story_page_cards_reason(article)
+        from .source_integrity import headline_only_cards_2386
+        reason = headline_only_cards_2386(article) or multi_story_page_cards_reason(article)
         if reason:
             issues.append(reason)
     if channel.mode == ChannelMode.MONITORING:

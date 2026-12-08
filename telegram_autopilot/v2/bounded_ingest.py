@@ -264,6 +264,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 rejection = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
+                    rolling_window_hours=editorial_rolling_hours if channel_id==2 else 0, allow_prestart=channel_id==2,
                 )
                 if not rejection:
                     return True
@@ -312,7 +313,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 for item in items:
                     if (len(facts(str(item.raw_text or ""))) >= 2
                             or strict_runtime_source_rejection_2367(str(item.published_at or ""),
-                                runtime_started_at, str(source_checkpoints.get(str(source.id), "")))
+                                runtime_started_at, str(source_checkpoints.get(str(source.id), "")), rolling_window_hours=editorial_rolling_hours if channel_id==2 else 0, allow_prestart=channel_id==2)
                             or self._existing_reason(channel_id, source.id, item.external_id, item.url)):
                         continue
                     with commercial_fulltext_lock:
@@ -384,15 +385,17 @@ class BoundedStrictIngestService(StrictIngestService):
                     return not strict_runtime_source_rejection_2367(
                         str(item.published_at or ""), runtime_started_at,
                         str(source_checkpoints.get(str(source.id), "")),
-                        rolling_window_hours=editorial_rolling_hours,
+                        rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id == 2,
                     ) and not source_reason(cfg, item)
                 def known_2376(item):
                     return bool(self._existing_reason(channel_id, source.id, item.external_id, item.url))
                 def lookup_2376(ids):
                     with self.store.connect() as con:
-                        return con.execute("SELECT external_id,article_layout_json FROM articles WHERE channel_id=? AND source_id=? AND external_id IN (?,?)", (channel_id,source.id,*ids)).fetchall()
+                        return con.execute("SELECT external_id,article_layout_json FROM articles WHERE channel_id=? AND source_id=? AND external_id IN (" + ",".join("?" for _ in ids) + ")", (channel_id,source.id,*ids)).fetchall()
                 items = [recover_component(item, lookup_2376) if eligible_2376(item) and not known_2376(item) else item for item in items]
                 items = stitch_fresh(items, eligible=eligible_2376, known=known_2376)
+                from .editorial_integrity_2386 import school_batch
+                items = school_batch(items, source_name=source.name, eligible=eligible_2376, known=known_2376)
                 for item in items:
                     meta = fragment_meta(item)
                     if meta.get("role") == "anchor":
@@ -403,7 +406,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 stale_reason = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
-                    rolling_window_hours=editorial_rolling_hours,
+                    rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id == 2,
                 ) if runtime_started_at else ""
                 if stale_reason:
                     stale_filtered += 1

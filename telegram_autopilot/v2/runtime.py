@@ -65,6 +65,8 @@ def _rc111_quality_retry_limit(detail: str) -> int:
     low=str(detail or "").casefold()
     if "ai додав назву/модель" in low or "editorial_placeholder_leak_2380" in low or "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
         return 1
+    if "не повернув природний український текст" in low or "empty assistant response" in low or "reasoning but no final content" in low:
+        return 1
     if "понад жорсткий ліміт" in low or "source-body qa" in low or "атрибуц" in low:
         return 1
     return 2
@@ -188,7 +190,9 @@ class RuntimeEngine:
             con.execute("INSERT INTO meta(key,value) VALUES('runtime_source_freshness_started_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (self.started_at,))
         from .start_fence_2367 import retire_prestart_unattempted_2367
         retired = retire_prestart_unattempted_2367(self.store, self.started_at)
-        event("ingest", "strict runtime start fence 2367", retired=retired, restart_gap_admission=False)
+        from .creative_restart_2385 import recover_creative_2385
+        recovered = recover_creative_2385(self.store, self.started_at)
+        event("ingest", "strict runtime start fence 2367", retired=retired, restart_gap_admission=False, creative_rolling_recovered_2385=recovered)
         # UI must never repeat Nov-9 NETWORK_DOWN as a verified Nov-11 result.
         # No API calls or paid tokens are spent by this presentation repair.
         self.gateway.mark_stale_provider_health_on_start(self.started_at)
@@ -456,7 +460,7 @@ class RuntimeEngine:
             reason = strict_runtime_source_rejection_2367(
                 str(row["source_published_at"] or ""), self.started_at,
                 checkpoint, discovered_at=str(row["discovered_at"] or ""),
-                rolling_window_hours=max_age, now=now,
+                rolling_window_hours=max_age, now=now, allow_prestart=channel_id == 2,
             )
             if reason:
                 detail = ("SOURCE_FRESHNESS:" + reason)[:2000]
@@ -560,7 +564,7 @@ class RuntimeEngine:
                 str(article["source_published_at"] or ""), self.started_at,
                 self.restart_checkpoints_260.get(str(article["source_id"]), ""),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
             )
             if stale_reason:
                 self.store.reject_editorial_article(article_id, "SOURCE_FRESHNESS:" + stale_reason)

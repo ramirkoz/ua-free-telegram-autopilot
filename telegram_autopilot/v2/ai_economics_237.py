@@ -188,6 +188,11 @@ def runtime_economics_snapshot(store: Any, started_at: str, *, now: datetime | N
             FROM ai_usage_events u JOIN articles a ON a.id=u.article_id
             WHERE u.provider='openrouter' AND a.decision='REJECT'
               AND julianday(u.created_at)>=julianday(?) AND julianday(u.created_at)<=julianday(?)""", params).fetchone()
+        article_usage = con.execute("""SELECT u.article_id, a.decision, a.blocked_by,
+             COALESCE(SUM(u.actual_openrouter_usd),0) AS usd
+             FROM ai_usage_events u LEFT JOIN articles a ON a.id=u.article_id
+             WHERE u.provider='openrouter' AND julianday(u.created_at)>=julianday(?) AND julianday(u.created_at)<=julianday(?)
+             GROUP BY u.article_id,a.decision,a.blocked_by""", params).fetchall()
         posts = con.execute("""SELECT p.article_id,p.channel_id,p.committed_at,p.primary_message_id,p.message_ids_json,p.media_count,
              a.title,a.final_text,a.canonical_source_url,a.ai_provider,a.ai_model,a.ready_at
              FROM publication_delivery_journal p JOIN articles a ON a.id=p.article_id
@@ -204,6 +209,16 @@ def runtime_economics_snapshot(store: Any, started_at: str, *, now: datetime | N
         aid = int(row['article_id'])
         if aid not in ids:
             ids.add(aid); channels[str(row['channel_id'])] += 1
+    partition = dict.fromkeys(('committed','rejected','waiting_quality','waiting_media','waiting_other','unattributed'),0.0)
+    for r in article_usage:
+        aid=int(r['article_id'] or 0)
+        if aid in ids: key='committed'
+        elif aid<=0 or r['decision'] is None: key='unattributed'
+        elif r['decision']=='REJECT': key='rejected'
+        elif r['blocked_by']=='QUALITY': key='waiting_quality'
+        elif r['blocked_by']=='MEDIA': key='waiting_media'
+        else: key='waiting_other'
+        partition[key]+=float(r['usd'])
     post_rows = [dict(r) for r in posts]
     prepared_before = 0
     for row in post_rows:
@@ -226,6 +241,8 @@ def runtime_economics_snapshot(store: Any, started_at: str, *, now: datetime | N
                'support_openrouter_usd': round(sum(float(r['actual_openrouter_usd']) for r in support if r['provider'] == 'openrouter'),6),
                'note': 'Recorded responses, not all attempted HTTP calls; direct provider billing not verified.'}
     return {'scope':'runtime_since_start_2362','routing_2364':routing,'started_at':started_at,'through':current.isoformat(),
+            'cost_partition_2383': {**{k:round(v,6) for k,v in partition.items()},
+                'note':'Receipt/current decision partition of recorded charges; not a failed-attempt billing breakdown.'},
             'recorded_ai_calls':sum(r['calls'] for r in usage),
             'actual_openrouter_usd':round(cost,6),'committed_posts':len(ids),
             'usd_per_committed_post':round(cost/len(ids),6) if ids else None,
