@@ -13,7 +13,7 @@ from telegram_autopilot.v2.start_fence_2367 import retire_prestart_unattempted_2
 from telegram_autopilot.v2.editorial import EditorialEngine
 from telegram_autopilot.article_extractor import extract_article_content
 from test_2334_ready_buffer_preflight import _store
-ROWS={r['id']:r for r in json.loads((Path(__file__).parent/'fixtures/live_2385.json').read_text())}
+ROWS={r['id']:r for r in json.loads((Path(__file__).parent/'fixtures/live_2385.json').read_text(encoding="utf-8"))}
 C=ChannelConfig(2,'ПРОДАНО!','@test',policy=ChannelPolicy(channel_id=2));R=ChannelConfig(3,'ГРОМАДИ','@test',mode=ChannelMode.MONITORING)
 NOW=datetime.fromisoformat('2026-12-07T13:01:00+02:00');START=NOW.isoformat()
 @pytest.mark.parametrize('i',[128310,128317,128334,128342,128348])

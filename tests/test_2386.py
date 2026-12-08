@@ -9,7 +9,7 @@ from telegram_autopilot.v2.editorial_owner_2368 import source_reason
 from telegram_autopilot.v2.regional_integrity_2376 import fragment_meta,recover_component
 from telegram_autopilot.v2.source_fact_integrity import non_overridable_quality_issues
 from telegram_autopilot.v2.editorial import prepublish_quality_issues
-R={a['id']:a for a in json.loads((Path(__file__).parent/'fixtures/live_2386.json').read_text())}
+R={a['id']:a for a in json.loads((Path(__file__).parent/'fixtures/live_2386.json').read_text(encoding="utf-8"))}
 C=ChannelConfig(3,'ГРОМАДИ','@test',mode=ChannelMode.MONITORING,policy=ChannelPolicy(channel_id=3,monitoring_source_policy='connected_original'))
 S=ChannelConfig(1,'CTRL+UA','@test')
 def items():

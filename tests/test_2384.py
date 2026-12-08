@@ -10,7 +10,7 @@ from telegram_autopilot.v2.editorial import EditorialEngine,hard_editorial_rejec
 from telegram_autopilot.v2.source_fact_integrity import non_overridable_quality_issues
 from telegram_autopilot.v2.virality_2369 import guidance
 from telegram_autopilot.v2.editorial_integrity_2382 import recent_update_duplicate
-ROWS={r['id']:r for r in json.loads((Path(__file__).parent/'fixtures/live_2384.json').read_text())}
+ROWS={r['id']:r for r in json.loads((Path(__file__).parent/'fixtures/live_2384.json').read_text(encoding="utf-8"))}
 C=ChannelConfig(2,'PROD','@test');R=ChannelConfig(3,'REG','@test',mode=ChannelMode.MONITORING)
 @pytest.mark.parametrize('id,reason',[(128177,'CREATIVE_ROUTINE_EQUITY_TRANSACTION_2384'),(127797,'MONITORING_CONTEXTLESS_SOURCE_2384'),(128087,'MONITORING_CONTEXTLESS_SOURCE_2384'),(128131,'MONITORING_OUTAGE_ADDRESS_TEASER_2384')])
 def test_actual_source_veto_at_admission_and_ready(id,reason):
