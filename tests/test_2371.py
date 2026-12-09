@@ -45,7 +45,7 @@ class Tests(unittest.TestCase):
   a,draft=control('1494');c=C[2];hook='Працівники з нарцисичними рисами зближуються з начальником.'
   a['status_detail']='VIRALITY_2369_PASS: research'+selection_marker(c,a,hook)
   self.assertEqual(selected_hook(c,a),hook);self.assertFalse(selected_hook(c,a|{'raw_text':'Other source.'}));self.assertFalse(selected_hook(C[1],a))
-  g=Mock();obj={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded']};obj['reason']='Гачок передано.';obj['interesting']=False
+  g=Mock();obj={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded','lead','concise']};obj['reason']='Гачок передано.';obj['interesting']=False
   def run(prompt,**kw):
    self.assertIn(hook,prompt);self.assertIn('Не переоцінюй',prompt);raw=json.dumps(obj);kw['validator'](raw);return NS(text=raw)
   g.run.side_effect=run;self.assertEqual(review(g,c,a,draft)[0],())

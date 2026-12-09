@@ -37,11 +37,15 @@ _INT = re.compile(r"(?<![\d.,:])\d+(?![\d.,:])")
 
 def _prepare(text: str) -> str:
     clean = _URL.sub(" ", str(text or ""))
+    # Separate explicit numbered identifiers before the generic phone parser.
+    # "№№ 10, 12, 14, 15" is four route IDs, never a telephone number.
+    clean = re.sub(r"№+\s*\d{1,3}(?:\s*,\s*\d{1,3})+",
+                   lambda m: m.group().replace(',', ';'), clean)
     clean = restore_joined_schedule_rows(clean)
     # A glued sentence boundary (посадах.24 квітня) is not a decimal.
     clean = re.sub(rf"(?<=[{_LETTER}])[.!?](?=\d)", " ", clean)
     # Keep terminal punctuation separate without splitting decimals or times.
-    clean = re.sub(r"(?<=\d)[.,](?=\s|$)", " ", clean)
+    clean = re.sub(r"(?<=\d)[.,](?=[^\w\d.,:]|$)", " ", clean)
     # Telegram extraction glues the end of one sentence to the next word.
     clean = _DIGIT_THEN_LETTER.sub(" ", clean)
     return _LETTER_THEN_DIGIT.sub(" ", clean)
@@ -132,6 +136,8 @@ def claimed_numbers(text: str) -> set[str]:
 
 def unsupported_numbers(source: str, text: str) -> list[str]:
     """Numbers stated in ``text`` that ``source`` does not contain."""
+    from .metric_2390 import numeric_evidence
+    text = numeric_evidence(source, text)
     support = supported_numbers(source)
     missing = []
     for atom in sorted(claimed_numbers(text)):

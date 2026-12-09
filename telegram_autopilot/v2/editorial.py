@@ -451,6 +451,9 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
     owner_reason = owner_source_reason_2368(channel, article)
     if owner_reason:
         return owner_reason
+    if channel.mode == ChannelMode.EDITORIAL:
+        from .editorial_policy_2390 import source_completeness_reason
+        if reason := source_completeness_reason(article): return reason
     from .editorial_hard_floor import fabricated_event_reason
     # Existing monitoring safety reasons (munition routes, rumor, source denial)
     # must retain their diagnostic priority. Semantic output issues are enforced
@@ -839,8 +842,14 @@ def _monitoring_limits(channel: ChannelConfig, article: Any, body_hard_max: int)
     configured_min = max(80, min(int(p.target_min_chars), configured_max))
     if channel.mode != ChannelMode.MONITORING:
         from .full_story_2357 import editorial_length_targets
-        return editorial_length_targets(len(_source_text(article)), configured_min,
+        lo, hi, hard = editorial_length_targets(len(_source_text(article)), configured_min,
                                         configured_max, int(body_hard_max))
+        from .editorial_owner_2368 import role
+        # Owner channels: factual completeness is not proportional to source length.
+        # Keep existing hard maximum, source/sentence gates, and all factual QA.
+        if role(channel) in ('science', 'creative'):
+            lo = min(lo, 420 if role(channel) == 'science' else 330)
+        return lo, hi, hard
 
     source_len = len(_source_text(article))
     from .monitoring_short_material_2352 import regional_publication_floor_2355, regional_dispatch_2367
@@ -961,7 +970,8 @@ def _source_body_policy_issues(channel: ChannelConfig, article: Any, value: str)
         source = str(_v(article, "raw_text", "") or "")
         source_name = str(_v(article, "source_name", "") or "")
         excluded = set(article_non_actionable_urls(article))
-        actionable = set(actionable_source_urls(source, source_name=source_name, excluded_urls=excluded))
+        from ..fact_guard import article_actionable_source_urls
+        actionable = set(article_actionable_source_urls(article))
         source_urls = set(source_urls_in_text(source))
         candidate_urls = set(source_urls_in_text(str(value or "")))
         # Canonical/source-message/media URLs are attribution or already attached media,
@@ -1012,6 +1022,13 @@ def _rc111_prepare_candidate(
     # the complete writer/final validator still checks every fact and length.
     from .quote_repair_2356 import source_verified_guillemet_2356
     value = source_verified_guillemet_2356(article, value)
+    from .editorial_owner_2368 import role as owner_role_2388
+    if owner_role_2388(channel) in ("science", "creative"):
+        from .editorial_policy_2388 import clean_popular_copy
+        value = clean_popular_copy(value)
+        from .editorial_policy_2390 import repair_copy
+        from .metric_2390 import normalize
+        value = normalize(article, repair_copy(article, value))
     if channel.mode == ChannelMode.MONITORING:
         value=restore_practical_literals(article,value,hard_max_chars=hard_max_chars)
         value=strip_non_actionable_article_urls(article,value)
@@ -1308,7 +1325,8 @@ def _practical_literals(article: Any) -> list[tuple[str, str]]:
     source_name = str(_v(article, "source_name", "") or "")
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for value in actionable_source_urls(source, source_name=source_name, excluded_urls=article_non_actionable_urls(article)):
+    from ..fact_guard import article_actionable_source_urls
+    for value in article_actionable_source_urls(article):
         if value not in seen:
             from ..fact_guard import official_petition_url
             label = ("Петиція" if official_petition_url(value) else
@@ -1348,6 +1366,12 @@ def restore_practical_literals(article: Any, text: str, *, hard_max_chars: int) 
         elif literal in value:
             continue
         missing.append((label, literal))
+    # A source-owned Instagram profile can fill an explicit dangling label.
+    for label, literal in list(missing):
+        if re.fullmatch(r"https://(?:www\.)?instagram\.com/[A-Za-z0-9_.]+/?", literal, re.I):
+            repaired, count = re.subn(r"(?iu)(Instagram[- ]сторінц\w*\s+проєкту\s*:)\s*(?=(?:Додатков\w*|Телефон|$))", lambda m: m[1]+" "+literal+"\n", value, count=1)
+            if count and len(repaired) <= int(hard_max_chars):
+                value = repaired.strip(); missing.remove((label,literal))
     if not missing:
         return value
     suffix = "\n\n" + "\n".join(f"{label}: {literal}" for label, literal in missing)
@@ -2357,6 +2381,16 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
                 configured_min=int(p.target_min_chars), effective_min=effective_min, effective_max=effective_max,
             )
         if regional_dispatch_2367(channel):
+            from .editorial_policy_2389 import recent_correction
+            update = recent_correction(self.store, article)
+            if update:
+                from .source_fact_integrity import non_overridable_quality_issues
+                if not (prepublish_quality_issues(channel, article, update) or non_overridable_quality_issues(channel, article, update)):
+                    event("editorial", "verified aggregate correction rendered 2389", channel_id=channel.id,
+                          article_id=int(_v(article,"id",0) or 0), ai_calls_saved=1)
+                    return EditorialOutcome(Decision.PUBLISH, reason=selection.reason, angle=selection.angle,
+                        fit_score=selection.fit_score, draft_text=update, final_text=update,
+                        provider=selection.provider, model=selection.model)
             from .numeric_schedule_2313 import format_exact_schedule_2368
             from .editorial_integrity_2382 import exact_table, table_contract
             table = exact_table(article)
@@ -2808,7 +2842,7 @@ SOURCE:
                 raise ValueError(missing)
         if channel.mode == ChannelMode.EDITORIAL:
             from .full_story_2357 import final_story_loss_2357
-            story_loss = final_story_loss_2357(draft, final, validation_hard_max)
+            story_loss = final_story_loss_2357(draft, final, validation_hard_max, concise=channel.id in (1,2))
             if story_loss:
                 raise ValueError(story_loss)
         delta_issues = draft_final_regressions(draft, final)
@@ -3022,7 +3056,7 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             # same qualified assertion or promote a contributor to author.
             # This compares same-language DRAFT -> FINAL, not English NLI.
             if channel.mode == ChannelMode.EDITORIAL:
-                story_loss = final_story_loss_2357(draft, candidate, final_hard_max)
+                story_loss = final_story_loss_2357(draft, candidate, final_hard_max, concise=channel.id in (1,2))
                 if story_loss:
                     raise ValueError(story_loss)
             delta_issues = draft_final_regressions(draft, candidate)
@@ -3078,6 +3112,10 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             return EditorialOutcome(Decision.REJECT, reason=owner_reason, fit_score=0)
         # 2.3.84: confirmed aggregate repeats need neither selector nor writer.
         if channel.mode == ChannelMode.MONITORING:
+            from .editorial_policy_2389 import recent_correction_duplicate
+            if channel.id == 3 and (repeat := recent_correction_duplicate(self.store, article)):
+                self.store.mark_duplicate(article_id, repeat, "MONITORING_COMMITTED_CORRECTION_DUPLICATE_2389")
+                return EditorialOutcome(Decision.REJECT, reason="MONITORING_COMMITTED_CORRECTION_DUPLICATE_2389")
             from .editorial_integrity_2384 import aggregate_signature
             from .editorial_integrity_2382 import recent_update_duplicate
             if aggregate_signature(article) and (repeat := recent_update_duplicate(self.store, channel.id, article_id, article)):
@@ -3148,14 +3186,16 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
         # URL, media identity and every downstream fact gate remain unchanged.
         if channel.mode == ChannelMode.EDITORIAL:
             from .editorial_hard_floor import two_sentence_reason
-            if two_sentence_reason(article):
+            from .editorial_policy_2390 import thin_source
+            thin_2390 = thin_source(article)
+            if two_sentence_reason(article) or thin_2390:
                 from types import SimpleNamespace
                 from .commercial_fulltext_233 import enrich_exact_commercial_article_233
                 candidate = SimpleNamespace(
                     url=canonical, title=str(_v(article, "title", "") or ""),
                     raw_text=str(_v(article, "raw_text", "") or ""),
                 )
-                enriched, status = enrich_exact_commercial_article_233(candidate, canonical)
+                enriched, status = (enrich_exact_commercial_article_233(candidate, canonical, force=True) if thin_2390 else enrich_exact_commercial_article_233(candidate, canonical))
                 if status == "exact_publisher_fulltext_verified":
                     self.store.update_article(article_id, raw_text=enriched.raw_text)
                     article = self.store.get_article(article_id)
@@ -3164,6 +3204,11 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
                     channel_id=channel.id, article_id=article_id,
                     outcome=status, verified=status == "exact_publisher_fulltext_verified",
                 )
+        if channel.mode == ChannelMode.EDITORIAL:
+            from .editorial_policy_2390 import source_completeness_reason
+            if reason := source_completeness_reason(article):
+                self.store.reject_editorial_article(article_id, reason)
+                return EditorialOutcome(Decision.REJECT, reason=reason, fit_score=0)
         selection = self.select(channel, article)
         if heartbeat is not None:
             try: heartbeat()

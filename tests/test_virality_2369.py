@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
    with self.assertRaises(ValueError):e._select_editorial(C[cid],r)
    e.gateway=Gateway({'decision':'reject','reason':'Немає факту, який хочеться переказати.','angle':'','source_quote':'','retellable':False,'hook_type':''});self.assertEqual(e._select_editorial(C[cid],r).decision,Decision.REJECT);self.assertEqual(len(e.gateway.calls),1)
  def test_reader(self):
-  r=story('Interesting research','A new research result.'); verdict={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded','interesting']};verdict['reason']='Підтверджено.'
+  r=story('Interesting research','A new research result.'); verdict={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded','interesting','lead','concise']};verdict['reason']='Підтверджено.'
   for cid in [1,2]:
    g=Gateway(verdict|{'interesting':False,'reason':'NO_STORY: лише дрібна функція.'});issues,reason=review(g,C[cid],r,'Текст.');self.assertIn('interesting',issues);self.assertIn('ГОЛОВНИЙ КРИТЕРІЙ 2.3.70',g.calls[0][0]);self.assertTrue(reason.startswith('NO_STORY:'))
    with self.assertRaises(ValueError):review(Gateway({k:v for k,v in verdict.items() if k!='interesting'}),C[cid],r,'Текст.')

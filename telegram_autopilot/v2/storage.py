@@ -2309,9 +2309,15 @@ class V2Store:
                             publish_end=str(settings["publish_end"] or "20:00"),
                             max_age_hours=int(settings["max_age_hours"] or 24),
                         )
-                        freshness_mode=bool(estimate["overloaded"])
-                        severe_ctrl_pressure = (int(channel_id) in (1, 2) and freshness_mode and
-                            pending > 2 * int(estimate["publish_slots_before_ttl_estimate"]))
+                        # 2.3.88: both editorial queues get younger tiers once the pending selection
+                        # workload exceeds one TTL-window of available slots; these are
+                        # candidates, not posts. No queue deletion or cadence override.
+                        editorial_pressure = (int(channel_id) in (1, 2) and
+                            int(settings["min_publish_interval_minutes"] or 0) >= 10 and
+                            pending > max(12, int(estimate["publish_slots_before_ttl_estimate"])))
+                        freshness_mode=bool(estimate["overloaded"] or editorial_pressure)
+                        severe_ctrl_pressure = (editorial_pressure or (int(channel_id) in (1, 2) and freshness_mode and
+                            pending > 2 * int(estimate["publish_slots_before_ttl_estimate"])))
                 # julianday() handles ISO timestamps with offsets. Invalid
                 # legacy RFC-style dates are normalized during TTL maintenance;
                 # while pending, fall back to a parseable discovery time rather

@@ -63,6 +63,8 @@ class ChannelRuntimeState:
 def _rc111_quality_retry_limit(detail: str) -> int:
     """Maximum completed QUALITY retries after the initial processing attempt."""
     low=str(detail or "").casefold()
+    if any(x in low for x in ("editorial_voice_2392", "editorial_lost_lead_2392", "creative_headline_price_missing_2388", "metric_conversion_2390", "editorial_one_of_a_kind_2390", "monitoring_event_first_2391", "monitoring_followup_context_2391", "monitoring_outage_main_facts_2391", "monitoring_casualty_count_missing_2391")):
+        return 1
     if "ai додав назву/модель" in low or "editorial_placeholder_leak_2380" in low or "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
         return 1
     if "не повернув природний український текст" in low or "empty assistant response" in low or "reasoning but no final content" in low:

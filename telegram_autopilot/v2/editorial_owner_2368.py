@@ -69,6 +69,22 @@ def source_reason(channel: Any, article: Any) -> str:
     if reason := compilation_reason(article):
         return reason
     r = role(channel)
+    from .editorial_policy_2391 import science_reason as science_2391, creative_reason as creative_2391
+    if r == 'science' and (reason := science_2391(article)): return reason
+    if r == 'creative' and (reason := creative_2391(article)): return reason
+    from .editorial_policy_2390 import creative_reason as creative_2390, regional_reason as regional_2390
+    if r == 'creative' and (reason := creative_2390(article)): return reason
+    if r == 'regional' and (reason := regional_2390(article)): return reason
+    from .editorial_policy_2389 import creative_reason as creative_2389, regional_reason as regional_2389
+    if r == 'creative' and (reason := creative_2389(article)):
+        return reason
+    if r == 'regional' and (reason := regional_2389(article)):
+        return reason
+    from .editorial_policy_2388 import science_source_reason, regional_reason as regional_2388
+    if r == 'science' and (reason := science_source_reason(article)):
+        return reason
+    if r == 'regional' and (reason := regional_2388(article)):
+        return reason
     from .editorial_integrity_2386 import regional_reason as regional_2386
     if r == 'regional' and (reason := regional_2386(article)):
         return reason
@@ -140,12 +156,14 @@ def selector_guidance(channel: Any) -> str:
 
 
 def copy_guidance(channel: Any) -> str:
+    from .editorial_policy_2389 import COPY_CREATIVE_RULE, REGIONAL_RULE
     if role(channel) == 'creative':
-        return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай із підтвердженої цікавої ідеї, яку хочеться переказати; не перетворюй текст на опис товару. ПРІОРИТЕТ 2.3.68: збережи підтверджену ціну продукту з валютою та дату релізу, якщо вони є у SOURCE. Не вигадуй, не конвертуй, не округлюй. Ціна доречна; прибирай лише рекламні заклики, промокоди, купівельні посилання. Поясни оригінальний дизайн навіть якщо немає технічної інновації.'
+        return COPY_CREATIVE_RULE + ' ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай із підтвердженої цікавої ідеї, яку хочеться переказати; не перетворюй текст на опис товару. ПРІОРИТЕТ 2.3.68: збережи підтверджену ціну продукту з валютою та дату релізу, якщо вони є у SOURCE. Не вигадуй, не конвертуй, не округлюй. Ціна доречна; прибирай лише рекламні заклики, промокоди, купівельні посилання. Поясни оригінальний дизайн навіть якщо немає технічної інновації.'
     if role(channel) == 'science':
         return 'ПРІОРИТЕТ 2.3.70: залишай у центрі історії лише універсально цікавий підтверджений факт, а не локальну або професійну довідку. Починай з конкретного підтвердженого факту, який хочеться переказати, без клікбейту. Перше речення про новий факт для широкої аудиторії. Несуттєве невідоме скорочення прибери або поясни функцію тільки за SOURCE; не вигадуй розшифрування.'
     from .editorial_integrity_2386 import GUIDANCE as guidance_2386
-    return (guidance_2386 + "\n" + selector_guidance(channel) + ' Перевіряй числовий масштаб та одиниці виміру; при суперечності в першоджерелі не вгадуй правильну суму. Не повторюй неоднозначне подвійне масштабування, наприклад 35 550 тисяч грн. Якщо сума невідома, збережи інші підтверджені факти, а не вигадуй число.') if role(channel) == 'regional' else ''
+    from .editorial_policy_2391 import REGIONAL as guidance_2391
+    return (REGIONAL_RULE + "\n" + guidance_2391 + "\n" + guidance_2386 + "\n" + selector_guidance(channel) + ' Перевіряй числовий масштаб та одиниці виміру; при суперечності в першоджерелі не вгадуй правильну суму. Не повторюй неоднозначне подвійне масштабування, наприклад 35 550 тисяч грн. Якщо сума невідома, збережи інші підтверджені факти, а не вигадуй число.') if role(channel) == 'regional' else ''
 
 # Single unambiguous USD retail amount; multi-product prices or ambiguous
 # currencies remain an editorial instruction, not a hard guessed association.
@@ -165,12 +183,23 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     from .editorial_integrity_2385 import regional_copy_issues as integrity_2385
     from .editorial_integrity_2386 import copy_issues as integrity_2386
     new_issues = (*integrity_2386(role(channel),article,text), *(integrity_2385(article,text) if role(channel)=="regional" else ()), *integrity_2384(role(channel), article, text), *integrity_2382(role(channel), article, text), *integrity_2377(role(channel), article, text), *(chronology_issues(article, text) if role(channel) in ('science', 'creative') else ()))
+    from .editorial_policy_2390 import copy_issues as issues_2390
+    from .editorial_policy_2391 import copy_issues as issues_2391
+    new_issues = (*new_issues, *issues_2390(role(channel),article,text), *issues_2391(role(channel),article,text))
+    from .editorial_voice_2392 import copy_issues as issues_2392
+    new_issues = (*new_issues, *issues_2392(role(channel), article, text))
     if role(channel) == 'creative':
+        from .editorial_policy_2388 import price_issue
+        if issue := price_issue(article, text):
+            new_issues = (*new_issues, issue)
         raw = re.split(r'(?i)Read Full Article|What to Read Next|Related Stories', field(article, 'raw_text'), maxsplit=1)[0]
         amounts = _amounts(raw)
         if len(amounts) == 1 and _PRICE_LABEL.search(raw) and not amounts <= _amounts(text):
             return (*new_issues, 'CREATIVE_CONFIRMED_PRICE_MISSING_2368: збережи точну підтверджену ціну USD')
     if role(channel) == 'regional':
+        from .editorial_policy_2389 import empty_credit
+        if empty_credit(text):
+            new_issues = (*new_issues, 'MONITORING_CONTEXTLESS_CAMPAIGN_COPY_2389: назви тему або підтверджений корисний факт')
         from .numeric_schedule_2313 import schedule_row_issues_2368
         from .regional_integrity_2376 import copy_issues as integrity_issues
         from .regional_integrity_2378 import copy_issues as integrity_2378

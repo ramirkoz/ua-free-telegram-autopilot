@@ -516,7 +516,7 @@ class SupervisorService:
             buffered_for_interval = bool(
                 fresh_heartbeat
                 and str(state.get("phase") or "") in {"publish", "idle"}
-                and int(stats.get("ready_publishable") or 0) >= 2
+                and int(stats.get("ready_buffer_usable", stats.get("ready_publishable")) or 0) >= 2
                 # A separate permanently blocked draft does not make two usable READY items stalled.
                 and int(stats.get("published_60m") or 0) > 0
             )
@@ -611,6 +611,8 @@ class SupervisorService:
                 "state": "DEGRADED" if reasons else "HEALTHY", "reasons": reasons,
                 "output_starved": output_starved, "input_starved": input_starved,
                 "day_output_starved": day_starved, "notices": notices,
+                "cadence_buffer_paused_2387": buffered_for_interval,
+                "ttl_pressure_2387": bool(due >= 50 and oldest_age >= near_ttl),
             }
         return result
 

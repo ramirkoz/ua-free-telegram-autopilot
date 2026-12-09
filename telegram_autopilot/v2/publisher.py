@@ -341,6 +341,22 @@ class Publisher:
             event("media","2374 exact-page video recovery failed",level=30,article_id=int(article["id"]),detail=str(exc)[:250])
         return bundle
 
+    def _central_video_backoff_2387(self, article, bundle, channel_id):
+        # No new send or replay: bounded existing recovery state, not AI rewrite.
+        article_id = int(article["id"])
+        classification, retry_seconds, attempt = self._media_recovery_plan(article, bundle, video_expected=True)
+        detail = f"Центральне відео не підготовлено і немає підтвердженого відеопосилання; attempt={attempt}"
+        if classification == "permanent":
+            self.store.archive_permanent_missing_media(article_id, detail=detail)
+        else:
+            self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                error_code="CENTRAL_VIDEO_REQUIRED_2387", detail=detail,
+                retry_seconds=retry_seconds, count_attempt=False)
+        event("media", "central video publication blocked 2387", level=30,
+              channel_id=channel_id, article_id=article_id, media_recovery=classification,
+              media_recovery_attempt=attempt, retry_seconds=retry_seconds or 0)
+        return "CENTRAL_VIDEO_REQUIRED_2387"
+
     def _media_recovery_plan(self, article: Any, bundle: Any, *, video_expected: bool = False) -> tuple[str, int | None, int]:
         """Classify missing required media as recoverable/probe/permanent."""
         article_id = int(article["id"] or 0)
@@ -659,6 +675,9 @@ class Publisher:
                 return "SOURCE_FRESHNESS:" + stale_reason
         from .editorial_owner_2368 import source_reason as owner_source_reason_2368
         owner_reason = owner_source_reason_2368(channel, article)
+        if not owner_reason and channel.mode == ChannelMode.EDITORIAL:
+            from .editorial_policy_2390 import source_completeness_reason
+            owner_reason = source_completeness_reason(article)
         if owner_reason:
             self.store.reject_editorial_article(article_id, owner_reason)
             event("publish", "owner source hard stop 2368", channel_id=channel_id,
@@ -761,6 +780,12 @@ class Publisher:
         # and unbalanced/escaped stars are preserved.
         from .publication_markup_2347 import normalize_plaintext_markup_2347
         formatted = normalize_plaintext_markup_2347(current_text)
+        if channel.mode == ChannelMode.EDITORIAL and channel_id in (1, 2) and not getattr(self, "_rc102_human_approved", False):
+            from .editorial_policy_2388 import clean_popular_copy
+            formatted = clean_popular_copy(formatted)
+            from .editorial_policy_2390 import repair_copy
+            from .metric_2390 import normalize
+            formatted = normalize(article, repair_copy(article, formatted))
         if channel.mode == ChannelMode.MONITORING:
             formatted = clean_orphan_video_cues(formatted)
         if formatted != current_text:
@@ -777,7 +802,7 @@ class Publisher:
             missing_result = study_results_missing_2347(article, current_text)
             if missing_result:
                 outcome = self.store.requeue_quality_rewrite(
-                    article_id, error_code="STUDY_RESULTS_MISSING_2347",
+                    article_id, error_code=missing_result.split(":", 1)[0],
                     detail=missing_result, max_attempts=3,
                 )
                 event("publish", "methods-only study result blocked",
@@ -811,6 +836,27 @@ class Publisher:
                 article_id=article_id, reason=critical,
             )
             return critical
+        # A source-owned correction of an already committed aggregate is a
+        # compact update, never a replay of the whole earlier report.
+        verified_update_2389 = False
+        if channel_id == 3 and channel.mode == ChannelMode.MONITORING:
+            from .editorial_policy_2389 import recent_correction, recent_correction_duplicate
+            if repeat := recent_correction_duplicate(self.store, article):
+                self.store.mark_duplicate(article_id, repeat, "MONITORING_COMMITTED_CORRECTION_DUPLICATE_2389")
+                return "DUPLICATE_PUBLISHED"
+            update = recent_correction(self.store, article)
+            if update:
+                from .source_fact_integrity import non_overridable_quality_issues
+                issues = (*prepublish_quality_issues(channel, article, update),
+                          *non_overridable_quality_issues(channel, article, update))
+                if not issues:
+                    if update != current_text:
+                        current_text = update
+                        self.store.update_article(article_id, final_text=update)
+                        article = self.store.get_article(article_id) or article
+                    verified_update_2389 = True
+                    event("editorial", "verified aggregate correction at delivery 2389",
+                          channel_id=channel_id, article_id=article_id)
         # 2.3.40: cross-source science milestone duplicate at the final
         # COMMITTED boundary. READY/UNKNOWN are not proof of Telegram delivery.
         if channel.mode == ChannelMode.EDITORIAL:
@@ -1058,6 +1104,12 @@ class Publisher:
             media_validation_error=str(getattr(bundle,"media_validation_error","") or ""),
             media_drop_reasons=dict(getattr(bundle, "drop_reasons", ()) or ()),
         )
+        from ..video_recovery_2381 import central_video_signal
+        central_video_required_2387 = bool(channel.mode == ChannelMode.EDITORIAL
+            and bundle.source_kind != "telegram"
+            and central_video_signal(str(article["title"] or ""), str(article["raw_text"] or "")))
+        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in bundle.items):
+            return self._central_video_backoff_2387(article, bundle, channel_id)
         if policy == "required" and not bundle.count:
             classification, retry_seconds, media_attempt = self._media_recovery_plan(article, bundle, video_expected=_video_expected(article))
             detail = f"Політика каналу вимагає валідне медіа; media_recovery={classification}; attempt={media_attempt}"
@@ -1107,7 +1159,8 @@ class Publisher:
                 self._reader_gateway_2359 = AIGateway(self.store)
             try:
                 with ai_article_scope(channel_id, article_id):
-                    reader_issues, reader_reason = review(self._reader_gateway_2359, channel, article, text)
+                    reader_issues, reader_reason = (review(self._reader_gateway_2359, channel, article, text, verified_update=True)
+                        if verified_update_2389 and text == current_text else review(self._reader_gateway_2359, channel, article, text))
             except ArticleBudgetExhausted as exc:
                 self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
                     error_code="ARTICLE_AI_BUDGET_2360", detail=str(exc))
@@ -1118,7 +1171,7 @@ class Publisher:
                 return "READER_GATE_2359_UNAVAILABLE"
             if reader_issues:
                 from .virality_2369 import applies
-                if applies(channel) and 'interesting' in reader_issues and reader_reason.startswith('NO_STORY:'):
+                if applies(channel) and reader_reason.startswith('NO_STORY:') and ('interesting' in reader_issues or (channel_id in (1, 2) and 'complete' in reader_issues)):
                     self.store.reject_editorial_article(article_id, "VIRALITY_2369_FINAL_REJECT: " + reader_reason)
                     event("editorial", "virality final rejected 2369", channel_id=channel_id, article_id=article_id, reason=reader_reason)
                     return "VIRALITY_2369_FINAL_REJECT"
@@ -1244,6 +1297,9 @@ class Publisher:
             gallery_items_kept=int(getattr(bundle,"gallery_items_kept",0) or 0),
             video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0),
         )
+
+        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+            return self._central_video_backoff_2387(article, bundle, channel_id)
 
         # Preserve source-owned media also when preferred/optional downloads fail.
         if bundle.source_kind == "telegram" and bundle.count and (prepare_failures or not prepared):
@@ -1382,6 +1438,8 @@ class Publisher:
                           repeated_count=len(repeated), source_url=source_url)
                     return "WEB_MEDIA_REUSED_UNRELATED_2324"
 
+        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+            return self._central_video_backoff_2387(article, bundle, channel_id)
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)
         media_ids = [str(x) for x in delivery.get("media_message_ids", []) if str(x).strip()] if delivery else []
@@ -1462,7 +1520,8 @@ class Publisher:
                     prepared_media_count=delivery_count, published_media_count=published_media_count,
                     media_outcome="REJECTED" if exc.media_rejected else "ERROR", detail=str(exc)[:800],
                 )
-                if exc.media_rejected and policy in {"preferred", "optional"} and not media_ids:
+                if (exc.media_rejected and policy in {"preferred", "optional"} and not media_ids
+                        and not (central_video_required_2387 and (not verified_videos or bool(getattr(exc, "outcome_unknown", False))))):
                     self._delivery_sending(article_id, mode="text_after_media_reject", expected_media_count=0)
                     try:
                         text_result = send_text_attributed(
@@ -1483,7 +1542,8 @@ class Publisher:
                         "publish", "published text after preferred/optional local media rejection", level=30,
                         channel_id=channel_id, article_id=article_id, message_id=text_result.message_id,
                         source_media_count=source_media_count, bundle_media_count=bundle.count,
-                        prepared_media_count=delivery_count, published_media_count=0, media_outcome="TEXT_FALLBACK",
+                        prepared_media_count=delivery_count, published_media_count=0,
+                        media_outcome=video_delivery_outcome(expected_video, 0, bool(verified_videos), "TEXT_FALLBACK"),
                     )
                     return "PUBLISHED"
 

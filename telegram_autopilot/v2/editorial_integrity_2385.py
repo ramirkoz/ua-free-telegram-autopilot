@@ -27,6 +27,9 @@ _CASES = (
 )
 
 def creative_evidence(article):
+    from .editorial_policy_2389 import creative_reason
+    from .editorial_policy_2390 import creative_reason as veto_2390
+    if creative_reason(article) or veto_2390(article): return ''
     title=field(article,'title')
     body=_TAIL.split(field(article,'raw_text'),maxsplit=1)[0][:12000]
     if len(body)<250 or len(re.findall(r'[.!?](?:\s|$)',body))<2: return ''

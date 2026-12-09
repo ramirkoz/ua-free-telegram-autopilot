@@ -54,7 +54,7 @@ def _field(article, key):
 def review_key(channel, article, text):
     # Exact source and exact body, including punctuation. Policy change invalidates receipt.
     from .virality_2369 import applies
-    parts = ['2371' if applies(channel) else '2360', str(channel.id), str(getattr(channel,'mode','')),
+    parts = ['2392' if applies(channel) or int(channel.id)==3 else '2360', str(channel.id), str(getattr(channel,'mode','')),
              str(getattr(channel,'editorial_runtime_profile','')), repr(getattr(channel,'policy',None)),
              _field(article,'title'), _field(article,'raw_text'),
              _field(article,'canonical_source_url'), _field(article,'source_url'), str(text).strip()]
