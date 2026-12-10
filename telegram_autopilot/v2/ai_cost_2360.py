@@ -44,6 +44,18 @@ def reserve_paid_attempt(store, article_id: int, *, editorial: bool = True, purp
             raise
 
 
+def release_failed_editorial_attempt(store, article_id: int) -> None:
+    """Release only the editorial slot after an actual provider failure.
+
+    The total attempt counter remains bounded and real charges remain recorded.
+    This must only be called once per successfully reserved failed attempt.
+    """
+    if not article_id:
+        return
+    with store.connect() as con:
+        con.execute("UPDATE ai_article_budget_2360 SET editorial_attempts=MAX(0,editorial_attempts-1) WHERE article_id=?", (article_id,))
+
+
 def _field(article, key):
     try:
         return str(article[key] or '')
@@ -54,7 +66,7 @@ def _field(article, key):
 def review_key(channel, article, text):
     # Exact source and exact body, including punctuation. Policy change invalidates receipt.
     from .virality_2369 import applies
-    parts = ['2392' if applies(channel) or int(channel.id)==3 else '2360', str(channel.id), str(getattr(channel,'mode','')),
+    parts = ['24-stage1' if applies(channel) or int(channel.id)==3 else '2360', str(channel.id), str(getattr(channel,'mode','')),
              str(getattr(channel,'editorial_runtime_profile','')), repr(getattr(channel,'policy',None)),
              _field(article,'title'), _field(article,'raw_text'),
              _field(article,'canonical_source_url'), _field(article,'source_url'), str(text).strip()]

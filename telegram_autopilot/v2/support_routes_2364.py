@@ -22,8 +22,9 @@ GROQ_MIN_SPACING_SECONDS = 60
 MAX_PROMPT_BYTES = 32_000
 
 
-def support_slots(slots, purpose, validator, prompt, max_output_tokens):
-    if (purpose not in SUPPORT_PURPOSES or validator is None or not 0 < int(max_output_tokens) <= 260
+def support_slots(slots, purpose, validator, prompt, max_output_tokens, *, wire_contract=""):
+    ceiling = 1800 if wire_contract == "story_brief_24" and purpose in {"editorial_selector", "monitoring_selector"} else 260
+    if (purpose not in SUPPORT_PURPOSES or validator is None or not 0 < int(max_output_tokens) <= ceiling
             or len(prompt.encode('utf-8')) > MAX_PROMPT_BYTES):
         return []
     return sorted((s for s in slots if (s.provider, s.model) in SUPPORT_MODELS),
@@ -70,7 +71,7 @@ _VALUE_KEYS = ('novelty','consequence_or_insight','mechanism','reader_payoff','r
 _COMMERCIAL_KEYS = ('commercial_mechanism','consumer_behavior','creative_execution','measurable_result','strategic_transferability','why_now','general_interest','retellability','culture_signal','surprise_or_conflict','consumer_relevance')
 
 
-def validate_support_response(raw, purpose):
+def validate_support_response(raw, purpose, *, wire_contract=""):
     """Additional strict wire contract for the pilot; existing validators still run.
 
     Do not silently turn missing scores into zero or accept schema placeholders.
@@ -80,6 +81,15 @@ def validate_support_response(raw, purpose):
     obj = json.loads(raw.strip())
     if not isinstance(obj, dict):
         raise ValueError('SUPPORT_2364_INVALID_OBJECT')
+    if wire_contract == 'story_brief_24' and purpose in {'editorial_selector','monitoring_selector'}:
+        from .editorial_pipeline_24 import _reason
+        _reason(obj)
+        if obj.get('decision') not in {'publish','reject'}:
+            raise ValueError('SUPPORT24_INVALID_BRIEF')
+        if obj['decision']=='publish' and purpose=='monitoring_selector' and (not isinstance(obj.get('event_type'),str) or type(obj.get('settled')) is not bool):
+            raise ValueError('SUPPORT24_INVALID_MONITORING_BRIEF')
+        # Caller validates the full schema and source-owned evidence.
+        return
     reason = obj.get('reason')
     if (not isinstance(reason, str) or not reason.strip() or len(reason) > 700
             or reason.strip().casefold().strip(' .') in {'коротко','reason','причина','одне речення'}

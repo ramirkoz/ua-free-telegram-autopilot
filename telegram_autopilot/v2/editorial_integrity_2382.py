@@ -33,13 +33,16 @@ def regional_source_reason(row):
 _GROUP = re.compile(r'(?<![\d.])([1-6]\.[12])\s*[:：]\s*')
 _CLOCK = r'(?:[01]\d|2[0-3]):[0-5]\d|24:00'
 _RANGE = re.compile(r'(' + _CLOCK + r')\s*(?:[-–—]|до)\s*(' + _CLOCK + r')', re.I)
-_POWER = re.compile(r'(?iu)графік\w*[^.!?\n]{0,70}(?:відключен\w*|світл\w*|електро\w*)')
+_POWER = re.compile(r'(?iu)(?:графік\w*[^.!?\n]{0,90}(?:відключен\w*|світл\w*|електро\w*|обленерго)|\bГПВ(?=\b|[1-6]\.[12]\s*:))')
 _DATE = re.compile(r'(?iu)\b\d{1,2}\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)\b')
 _UPDATE = re.compile(r'(?iu)чергове\s+оновлення\s+графік\w*\s+відключення\s+світла\s+по\s+запоріжжю\s+на\s+сьогодні[!:.\s]*')
 _ALL = {f'{i}.{j}' for i in range(1,7) for j in (1,2)}
 
 
 def _rows(s):
+    # Remove only an exact terminal Telegram subscribe signature. Never strip
+    # arbitrary text after a schedule: it may be an exception or extra group.
+    s = re.sub(r'(?iu)\s*(?:[0-9]\ufe0f?\u20e3\s*)?https?://t\.me/[^\s]+\s+Підписатись\s*$', '', s)
     s = restore_joined_schedule_rows(s).strip()
     matches = list(_GROUP.finditer(s))
     out = {}
@@ -58,12 +61,14 @@ def relative_table_2386(row):
     # anchored in Kyiv. Earlier teaser about tomorrow is not the current table.
     from zoneinfo import ZoneInfo
     raw=field(row,'raw_text')
-    matches=list(re.finditer(r'(?iu)оновлено\s+графіки\s+погодинних\s+відключень\s+на\s+сьогодні\s*:',raw))
+    matches=list(re.finditer(r'(?iu)оновлено\s+графік(?:и)?(?:\s+погодинних\s+відключень)?\s+на\s+сьогодні(?:\s*,\s*[-–—]\s*обленерго)?\s*:?',raw))
     ts=_stamp(row)
     if len(matches)!=1 or not ts or not _POWER.search(raw):return '',{}
     rows=_rows(raw[matches[0].end():])
     if set(rows)!=_ALL:return '',{}
-    if not re.search(r'(?iu)запорізьк\w*\s+област\w*',raw[:matches[0].start()]):return '',{}
+    # Explicit power context is required; geography is never inferred. A
+    # source may be a local power operator without naming the city in body.
+    if not _POWER.search(raw[:matches[0].end()]):return '',{}
     from .regional_daily_event_231 import _MONTHS
     d=ts.astimezone(ZoneInfo('Europe/Kyiv'))
     month=next(m for m,n in _MONTHS.items() if n==d.month)
@@ -103,7 +108,7 @@ def exact_table(row):
         return ''
     # Only claim location when attested in source. No inference from channel.
     raw = field(row,'raw_text')
-    if not (relative_table_2386(row)[1] or re.search(r'(?iu)графік\w*[^.!?\n]{0,80}(?:світл\w*|електро\w*)',raw)) or re.search(r'(?iu)\b(?:попередн\w*|орієнтовн\w*|скасован\w*|не\s+буде|можлив\w*|водопостачан\w*|газопостачан\w*)\b',raw):
+    if not (relative_table_2386(row)[1] or re.search(r'(?iu)(?:графік\w*[^.!?\n]{0,80}(?:світл\w*|електро\w*)|\bГПВ(?=\b|[1-6]\.[12]\s*:))',raw)) or re.search(r'(?iu)\b(?:попередн\w*|орієнтовн\w*|скасован\w*|не\s+буде|можлив\w*|водопостачан\w*|газопостачан\w*)\b',raw):
         return ''
     place = ' у Запорізькій області' if re.search(r'(?iu)запорізьк\w*\s+област\w*',raw) else ' у Запоріжжі' if re.search(r'(?iu)\bзапоріжж\w*',raw) else ''
     return f'Графік відключення світла{place} на {day}.\n\n' + '\n'.join(f'{g}: '+', '.join(f'{a} – {b}' for a,b in times) for g,times in rows.items())

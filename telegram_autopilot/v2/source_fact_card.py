@@ -58,7 +58,8 @@ def build_source_fact_card(article: Any, *, char_budget: int = 1900) -> SourceFa
     relationships. All bullets are literal spans, including qualifiers.
     """
     budget = max(500, min(3600, int(char_budget)))
-    raw = _v(article, "raw_text")
+    from .editorial_core_24 import clean_source
+    raw = clean_source(_v(article, "raw_text"), _v(article, "title"))
     source_title = _compact(_v(article, "title"))[:260]
     source_id = (_v(article, "canonical_source_url")
                  or _v(article, "source_url") or f"article:{_v(article, 'id') or 'unknown'}")

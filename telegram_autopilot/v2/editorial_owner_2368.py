@@ -15,6 +15,10 @@ def field(row: Any, name: str) -> str:
 
 
 def role(channel: Any) -> str:
+    if getattr(channel,"pipeline_v3","off")=="on":
+        from .editorial_pipeline_24 import lane
+        configured=lane(channel)
+        if configured: return configured
     mode = str(getattr(getattr(channel, 'mode', None), 'value', getattr(channel, 'mode', '')))
     cid = getattr(channel, 'id', None)
     return {1:'science', 2:'creative'}.get(cid, '') if mode == 'editorial' else ('regional' if mode == 'monitoring' and cid == 3 else '')
@@ -52,7 +56,8 @@ def regional_source_reason(article: Any) -> str:
     # Reject transient road status as a category, even if just published.
     if re.search(r"(?iu)^\W*(?:повітряна\s+тривога|відбій\s+(?:повітряної\s+)?тривоги|відбій\s*[!！.]?$|тривога\s*[!！.]?$|(?:чути|чутно|пролунали)\s+вибухи)\b", title) and not _OUTCOME.search(source):
         return 'MONITORING_LIVE_ALERT_2368'
-    if _TRAFFIC.search(source) and _ROAD.search(source) and not _PLAN.search(source) and not _OUTCOME.search(source):
+    from .editorial_core_24 import practical_traffic_restriction
+    if _TRAFFIC.search(source) and _ROAD.search(source) and not _PLAN.search(source) and not _OUTCOME.search(source) and not practical_traffic_restriction(source):
         return 'MONITORING_TRANSIENT_TRAFFIC_2368'
     if re.search(r'(?iu)(?:так\s+сьогодні\s+виглядають|засніжен\w*\s+(?:дорог\w*|вулиц\w*))', title) and re.search(r'(?iu)заклика\w*[^.!?]{0,120}обережн\w*', source) and not _OUTCOME.search(source) and not _PLAN.search(source):
         return 'MONITORING_ROUTINE_WEATHER_PHOTO_2369'
@@ -108,6 +113,8 @@ def source_reason(channel: Any, article: Any) -> str:
     if r == 'creative' and (reason := creative_reason(article)):
         return reason
     if r == 'regional':
+        from .monitoring_newsroom_2348 import _agenda_only_242
+        if _agenda_only_242(field(article,'raw_text')): return 'MONITORING_PROTOCOL_MEETING_NO_RESULT_2348'
         if reason := regional_2383(article): return reason
         from .editorial_integrity_2382 import regional_source_reason as integrity_2382
         if reason := integrity_2382(article): return reason

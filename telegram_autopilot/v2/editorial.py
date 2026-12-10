@@ -150,6 +150,8 @@ def _parse_json(raw: str) -> dict[str, Any]:
     raise ValueError(f"AI повернув пошкоджений JSON: {last_error}")
 
 def _source_pack(article: Any, budget: int = 6000, *, separate_passages: bool = False) -> str:
+    from .editorial_core_24 import cleaned_article
+    article = cleaned_article(article)
     try:
         packed = build_evidence_pack(article, char_budget=budget, separate_passages=separate_passages).text
     except Exception:
@@ -1657,6 +1659,36 @@ class EditorialEngine:
         local = deterministic_monitoring_exclusion(channel, article)
         if local:
             return EditorialOutcome(Decision.REJECT, reason="MONITORING_LOCAL_REJECT: " + local, fit_score=0)
+        from .editorial_core_24 import verified_schedule_body
+        from .editorial_integrity_2382 import exact_table
+        from .source_fact_integrity import non_overridable_quality_issues
+        schedule = exact_table(article) if regional_dispatch_2367(channel) else ""
+        if (schedule and verified_schedule_body(channel, article, schedule)
+                and "local_news" not in channel.policy.blocked_event_types()
+                and not prepublish_quality_issues(channel, article, schedule)
+                and not non_overridable_quality_issues(channel, article, schedule)):
+            event("editorial", "verified deterministic schedule selected 24", channel_id=channel.id,
+                  article_id=int(_v(article, "id", 0) or 0), ai_calls_saved=1)
+            return EditorialOutcome(Decision.PUBLISH, reason="MONITORING_VERIFIED_SCHEDULE_24",
+                                    fit_score=100, angle="Точний графік із джерела.", provider="source", model="exact_table")
+        from .editorial_pipeline_24 import enabled as pipeline24_enabled, choose as choose24
+        if pipeline24_enabled(channel):
+            from .regional_service_24 import render_service
+            from .editorial_policy_2389 import recent_correction
+            correction=recent_correction(self.store,article)
+            if (correction and 'local_news' not in channel.policy.blocked_event_types()
+                    and 'attack_summary' not in channel.policy.blocked_event_types()
+                    and not prepublish_quality_issues(channel,article,correction)
+                    and not non_overridable_quality_issues(channel,article,correction)):
+                return EditorialOutcome(Decision.PUBLISH,reason='MONITORING_VERIFIED_CORRECTION_24',fit_score=100,
+                    angle='Точне оновлення підтвердженої події.',provider='source',model='aggregate_correction')
+            service=render_service(channel,article)
+            if (service and 'local_news' not in channel.policy.blocked_event_types()
+                    and not prepublish_quality_issues(channel,article,service.text)
+                    and not non_overridable_quality_issues(channel,article,service.text)):
+                return EditorialOutcome(Decision.PUBLISH,reason='MONITORING_VERIFIED_SERVICE_24:'+service.kind,
+                    fit_score=100,angle='Точне службове повідомлення.',provider='source',model='service_template')
+            return choose24(self,channel,article)
         inclusion = channel.policy.selection_rules.strip()
         exclusion = channel.policy.rejection_rules.strip()
         if not inclusion and not exclusion:
@@ -1689,7 +1721,7 @@ SOURCE:
 {{"event_type": "<один ключ зі списку>", "settled": <true якщо подія завершена і має підсумок, інакше false>, "included": <true/false>, "excluded": <true/false>, "reason": "<одне речення: чому саме таке рішення>"}}"""
 
         if regional_dispatch_2367(channel):
-            prompt = f"""Відбір ГРОМАД, не редакторський конкурс цікавості. Лише підтверджена місцева подія, рішення, чинна послуга або новий практичний результат. Одне повне речення достатньо. Відсікай дайджести (не витягуй окремі історії), тривоги, поточні загрози, оперативний рух/затори, порожні фото, старі події без нового результату, ритуальні повідомлення, чутки та нагадування без змін. Первинний підтверджений підсумок однієї події, чинний графік або планова зміна послуг допустимі. Не вигадуй факти. Застосуй правила оператора.
+            prompt = f"""Відбір ГРОМАД: підтверджена місцева подія, рішення, послуга, практична зміна руху, анонс культурного заходу або цікава історія місцевої людини чи бізнесу. Одне повне речення достатньо. Відсікай дайджести (не витягуй окремі історії), тривоги, поточні загрози, хвилинний стан заторів (не підтверджене обмеження руху), порожні фото, старі події без нового результату, ритуальні повідомлення, чутки та нагадування без змін. Первинний підтверджений підсумок однієї події, чинний графік або планова зміна послуг допустимі. Не вигадуй факти. Застосуй правила оператора.
 INCLUSION: {inclusion}
 EXCLUSION: {exclusion}
 ТИПИ:
@@ -1984,6 +2016,9 @@ JSON лише: event_type (один ключ), settled (bool), included (bool), 
             )
             event("learning", "topic hard suppress", channel_id=channel.id, article_id=int(_v(article, "id", 0) or 0), detail=reason)
             return EditorialOutcome(Decision.REJECT, reason=reason, fit_score=0)
+        from .editorial_pipeline_24 import enabled as pipeline24_enabled, choose as choose24
+        if pipeline24_enabled(channel):
+            return choose24(self, channel, article)
         topic_memory = self.learning.topic_memory_block(channel.id, article)
         commercial_audience_instruction = (
             COMMERCIAL_READER_RULE_256 + "\nA well-documented surprising consumer or culture story "
@@ -2099,7 +2134,7 @@ SOURCE NAME: {_clean(_v(article, 'source_name', ''), 300)}\nSOURCE TITLE: {_clea
             # Replace contradictory historical instructions, keep operator exclusions and source evidence.
             prompt = f"""Ти редактор Telegram. {viral_guidance(channel)}
 АУДИТОРІЯ: {p.audience}
-ПОЛІТИКА КАНАЛУ (застосуй сумісні обмеження, не трактуй давні тематичні приклади як вичерпний список; новий критерій 2.3.70 має пріоритет): {p.selection_rules}
+ПОЛІТИКА КАНАЛУ (застосуй сумісні обмеження, не трактуй давні тематичні приклади як вичерпний список; поточна редакційна політика має пріоритет): {p.selection_rules}
 ДОДАТКОВІ ОБМЕЖЕННЯ: {p.rejection_rules}
 ДОДАТКОВІ ПРАВИЛА: {p.selector_extra_prompt}
 {topic_memory}
@@ -2380,6 +2415,26 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
                 article_id=int(_v(article, "id", 0) or 0), source_chars=len(_source_text(article)),
                 configured_min=int(p.target_min_chars), effective_min=effective_min, effective_max=effective_max,
             )
+        from .editorial_pipeline_24 import enabled as pipeline24_enabled, write as write24, put_receipt, key
+        if pipeline24_enabled(channel) and channel.mode==ChannelMode.MONITORING:
+            from .regional_service_24 import render_service
+            from .source_fact_integrity import non_overridable_quality_issues
+            if selection.reason=='MONITORING_VERIFIED_CORRECTION_24':
+                from .editorial_policy_2389 import recent_correction
+                from .editorial_pipeline_24 import ManualReview24
+                correction=recent_correction(self.store,article)
+                if not correction or len(correction)>validation_hard_max or prepublish_quality_issues(channel,article,correction) or non_overridable_quality_issues(channel,article,correction):
+                    raise ManualReview24('CORRECTION_TEMPLATE_QA')
+                put_receipt(self.store,int(_v(article,'id',0)),'accepted',key(channel,article,'accepted',correction),{'reason':'verified deterministic aggregate correction'})
+                return EditorialOutcome(Decision.PUBLISH,reason=selection.reason,angle=selection.angle,fit_score=selection.fit_score,draft_text=correction,final_text=correction,provider='source',model='aggregate_correction')
+            service=render_service(channel,article)
+            if service and selection.reason.startswith(('MONITORING_VERIFIED_SERVICE_24','MONITORING_VERIFIED_SCHEDULE_24')):
+                if len(service.text)<=validation_hard_max and not prepublish_quality_issues(channel,article,service.text) and not non_overridable_quality_issues(channel,article,service.text):
+                    put_receipt(self.store,int(_v(article,'id',0)),'accepted',key(channel,article,'accepted',service.text),{'reason':'verified deterministic '+service.kind})
+                    return EditorialOutcome(Decision.PUBLISH,reason=selection.reason,angle=selection.angle,fit_score=selection.fit_score,draft_text=service.text,final_text=service.text,provider='source',model='service_template')
+                from .editorial_pipeline_24 import ManualReview24
+                raise ManualReview24('SERVICE_TEMPLATE_QA')
+            return write24(self,channel,article,selection,validation_hard_max)
         if regional_dispatch_2367(channel):
             from .editorial_policy_2389 import recent_correction
             update = recent_correction(self.store, article)
@@ -2415,6 +2470,9 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
             duplicate = recent_update_duplicate(self.store, channel.id, int(_v(article, "id", 0) or 0), article)
             if duplicate:
                 return EditorialOutcome(Decision.REJECT, reason="MONITORING_COMMITTED_UPDATE_DUPLICATE_2382")
+        from .editorial_pipeline_24 import enabled as pipeline24_enabled, write as write24
+        if pipeline24_enabled(channel):
+            return write24(self, channel, article, selection, validation_hard_max)
         from .source_fact_card import build_source_fact_card
         from .story_brief_2355 import build_story_brief_2355
         story_brief = build_story_brief_2355(
@@ -2527,7 +2585,9 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}\nSOURCE:\n{_source_pack(ar
         )
         from .full_story_2357 import full_story_instruction_2357
         from .reader_gate_2359 import WRITER_RULE
-        prompt = f"""Ти єдиний автор Telegram-поста. Напиши природною українською. Використовуй ТІЛЬКИ SOURCE та SOURCE NAME. Не вигадуй фактів, чисел, назв або причинності. Не додавай source footer: його додасть система.
+        from .economy_2371 import applies as economy_applies, copy_prompt
+        if not economy_applies(channel):
+            prompt = f"""Ти єдиний автор Telegram-поста. Напиши природною українською. Використовуй ТІЛЬКИ SOURCE та SOURCE NAME. Не вигадуй фактів, чисел, назв або причинності. Не додавай source footer: його додасть система.
 СТРУКТУРА: якщо фінальний текст має 350+ символів, обов'язково поділи його щонайменше на 2 короткі смислові абзаци; типовий редакторський пост — 2–3 абзаци, орієнтир 500–850 символів за наявності змісту. Не пиши суцільну стіну тексту. Не використовуй штучні повтори літер або пунктуації.{monitoring_rule}{named_source_style}
 {reader_rules if not (regional_dispatch_2367(channel) or channel.id in (1,2)) else 'Почни з головного підтвердженого факту. Поясни учасників, механізм та наслідки простими словами; важливі обмеження, факти, причинність і атрибуцію збережи. Не додавай води або сторонніх тем.'}
 {WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
@@ -2574,19 +2634,18 @@ SOURCE TITLE: {_clean(_v(article, 'title', ''), 700)}
 SOURCE:
 {_source_pack(article, 6200)}
 Поверни ТІЛЬКИ готовий текст поста без службових пояснень."""
-        if _is_commercial_editorial(channel):
-            # Style only: preserve uncertainty and source facts; no new thematic veto.
-            prompt = prompt.replace("\nSOURCE:\n", "\nПРОДАНО! Пиши доступною українською, як для допитливого неспеціаліста. Спочатку зрозуміла цікава деталь, потім пояснення. Уникай академічних кальок на кшталт «передбачало подальший розвиток»; поясни, що саме дослідники спостерігали, не перетворюючи зв’язок на доведену причинність. Не спрощуй застереження та не вигадуй гачок.\nSOURCE:\n", 1)
-        if regional_dispatch_2367(channel):
-            prompt += "\nПРІОРИТЕТ 2.3.67: для ГРОМАД довжина лише орієнтир; одне повне підтверджене речення достатньо. Не доповнюй і не відхиляй заради 500 символів чи двох речень. Інші правила достовірності та тематики чинні."
-        prompt += "\n" + owner_copy_2368(channel)
-        from .economy_2371 import applies as economy_applies, copy_prompt
-        if economy_applies(channel):
+            if _is_commercial_editorial(channel):
+                # Style only: preserve uncertainty and source facts; no new thematic veto.
+                prompt = prompt.replace("\nSOURCE:\n", "\nПРОДАНО! Пиши доступною українською, як для допитливого неспеціаліста. Спочатку зрозуміла цікава деталь, потім пояснення. Уникай академічних кальок на кшталт «передбачало подальший розвиток»; поясни, що саме дослідники спостерігали, не перетворюючи зв’язок на доведену причинність. Не спрощуй застереження та не вигадуй гачок.\nSOURCE:\n", 1)
+            if regional_dispatch_2367(channel):
+                prompt += "\nПРІОРИТЕТ 2.3.67: для ГРОМАД довжина лише орієнтир; одне повне підтверджене речення достатньо. Не доповнюй і не відхиляй заради 500 символів чи двох речень. Інші правила достовірності та тематики чинні."
+            prompt += "\n" + owner_copy_2368(channel)
+        else:
             prompt = copy_prompt(channel, source_name=_clean(_v(article, 'source_name', ''), 300),
                 title=_clean(_v(article, 'title', ''), 700), source=_source_pack(article, 6200),
                 minimum=effective_min, maximum=effective_max, hard=validation_hard_max,
                 angle=selection.angle, policy_context=(style_memory, named_source_style, source_context_instruction,
-                    owner_copy_2368(channel), source_voice_instruction, source_stance_instruction),
+                    source_voice_instruction, source_stance_instruction),
                 evidence=(source_fact_card.text, study_result_guidance, visual_story_2356,
                     monitoring_2348, schedule_guidance(_v(article, 'raw_text', '')),
                     schedule_row_guidance_2366(_v(article, 'raw_text', '')) if channel.mode == ChannelMode.MONITORING else '',
@@ -2594,7 +2653,7 @@ SOURCE:
                     'PROTECTED ACTIONABLE FACTS: ' + protected))
         from .source_gap_2373 import GUIDANCE
         from .science_reader_clarity_243 import ACRONYM_GUIDANCE_2375
-        prompt = compact_prompt(prompt + "\n" + GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else ""))
+        prompt = compact_prompt(GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else "") + "\n" + prompt)
         from .ai_cost_2360 import prompt_shape_2363
         event("editorial", "editorial prompt shape 2363", channel_id=channel.id,
               article_id=int(_v(article, "id", 0) or 0), **prompt_shape_2363(prompt))
@@ -2941,7 +3000,9 @@ SOURCE:
         from .full_story_2357 import full_story_instruction_2357, final_story_loss_2357
         from .reader_gate_2359 import WRITER_RULE
         from .ai_cost_2360 import COMBINED_EDITOR_RULE, save_review_receipt
-        prompt = f"""Ти фінальний редактор українського Telegram-тексту перед автоматичною публікацією. Перевір факти за SOURCE, потім виправ мову, граматику, узгодження, ясність, повтори і структуру. Якщо DRAFT містить непідтверджені твердження, перепиши відповідний фрагмент ЗАНОВО з SOURCE, а не поліруй вигадку. Не додавай жодних нових фактів/чисел/назв. Не роздувай коротке джерело. Не додавай порад, моралей чи фраз про відсутні деталі, якщо їх немає у SOURCE. {source_attribution_instruction}Якщо текст уже добрий, поверни його без змін.
+        from .economy_2371 import applies as economy_applies, copy_prompt
+        if not economy_applies(channel):
+            prompt = f"""Ти фінальний редактор українського Telegram-тексту перед автоматичною публікацією. Перевір факти за SOURCE, потім виправ мову, граматику, узгодження, ясність, повтори і структуру. Якщо DRAFT містить непідтверджені твердження, перепиши відповідний фрагмент ЗАНОВО з SOURCE, а не поліруй вигадку. Не додавай жодних нових фактів/чисел/назв. Не роздувай коротке джерело. Не додавай порад, моралей чи фраз про відсутні деталі, якщо їх немає у SOURCE. {source_attribution_instruction}Якщо текст уже добрий, поверни його без змін.
 {reader_rules if channel.id not in (1,2,3) else 'Виправ лише істотний недолік, збережи повну подію, факти, умови, застереження та природну мову. Не скорочуй і не переробляй заради синонімів.'}
 {WRITER_RULE if channel.id not in (1,2,3) else 'Збережи підтверджений результат або завершення історії, якщо він є в SOURCE. Не домислюй відсутній результат. Для регіональної новини відрізняй нову подію або корисне повідомлення від емоційного коментаря без нового факту.'}
 {COMBINED_EDITOR_RULE}
@@ -2975,28 +3036,27 @@ SOURCE:
 ANGLE, DRAFT і редакційна пам'ять не можуть додавати фактів.
 Не додавай речення про іншу незалежну подію, яка випадково була в SOURCE: наприклад, прогноз погоди до новини про заклад культури.
 CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsroom_voice}\n{source_context_instruction}SOURCE NAME: {_clean(_v(article, 'source_name', ''), 300)}\nSOURCE:\n{_source_pack(article, 5200)}\nDRAFT:\n{draft}\nПоверни тільки фінальний текст."""
-        if _is_commercial_editorial(channel):
-            # Style only: preserve uncertainty and source facts; no new thematic veto.
-            prompt = prompt.replace("\nSOURCE:\n", "\nПРОДАНО! Пиши доступною українською, як для допитливого неспеціаліста. Спочатку зрозуміла цікава деталь, потім пояснення. Уникай академічних кальок на кшталт «передбачало подальший розвиток»; поясни, що саме дослідники спостерігали, не перетворюючи зв’язок на доведену причинність. Не спрощуй застереження та не вигадуй гачок.\nSOURCE:\n", 1)
-        if regional_dispatch_2367(channel):
-            prompt += "\nПРІОРИТЕТ 2.3.67: для ГРОМАД довжина лише орієнтир; одне повне підтверджене речення достатньо. Не доповнюй і не відхиляй заради 500 символів чи двох речень. Інші правила достовірності та тематики чинні."
-        prompt += "\n" + owner_copy_2368(channel)
-        from .economy_2371 import applies as economy_applies, copy_prompt
-        if economy_applies(channel):
+            if _is_commercial_editorial(channel):
+                # Style only: preserve uncertainty and source facts; no new thematic veto.
+                prompt = prompt.replace("\nSOURCE:\n", "\nПРОДАНО! Пиши доступною українською, як для допитливого неспеціаліста. Спочатку зрозуміла цікава деталь, потім пояснення. Уникай академічних кальок на кшталт «передбачало подальший розвиток»; поясни, що саме дослідники спостерігали, не перетворюючи зв’язок на доведену причинність. Не спрощуй застереження та не вигадуй гачок.\nSOURCE:\n", 1)
+            if regional_dispatch_2367(channel):
+                prompt += "\nПРІОРИТЕТ 2.3.67: для ГРОМАД довжина лише орієнтир; одне повне підтверджене речення достатньо. Не доповнюй і не відхиляй заради 500 символів чи двох речень. Інші правила достовірності та тематики чинні."
+            prompt += "\n" + owner_copy_2368(channel)
+        else:
             from .economy_2371 import selected_hook
             prompt = copy_prompt(channel, source_name=_clean(_v(article, 'source_name', ''), 300),
                 title=_clean(_v(article, 'title', ''), 700), source=_source_pack(article, 5200),
                 minimum=min_chars, maximum=max_chars, hard=final_hard_max, draft=draft,
                 angle=editorial_angle or selected_hook(channel, article), repair_focus=repair_focus,
                 policy_context=(style_memory, source_attribution_instruction, source_context_instruction,
-                    owner_copy_2368(channel), source_voice_instruction, source_stance_instruction),
+                    source_voice_instruction, source_stance_instruction),
                 evidence=(source_fact_card.text, study_result_guidance, visual_story_2356,
                     monitoring_2348, schedule_guidance(_v(article, 'raw_text', '')),
                     schedule_row_guidance_2366(_v(article, 'raw_text', '')) if channel.mode == ChannelMode.MONITORING else '',
                     schedule_digest_instruction_2314(_v(article, 'raw_text', ''))))
         from .source_gap_2373 import GUIDANCE
         from .science_reader_clarity_243 import ACRONYM_GUIDANCE_2375
-        prompt = compact_prompt(prompt + "\n" + GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else ""))
+        prompt = compact_prompt(GUIDANCE + ("\n" + ACRONYM_GUIDANCE_2375 if is_science_general_channel(channel) else "") + "\n" + prompt)
         from .ai_cost_2360 import prompt_shape_2363
         event("editorial", "editorial prompt shape 2363", channel_id=channel.id,
               article_id=int(_v(article, "id", 0) or 0), **prompt_shape_2363(prompt))
@@ -3128,6 +3188,9 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
         from .focused_rewrite import focused_rewrite_instructions
         repair_focus = focused_rewrite_instructions(article)
         if repair_focus:
+            from .editorial_pipeline_24 import enabled as pipeline24_enabled, ManualReview24
+            if pipeline24_enabled(channel):
+                raise ManualReview24('LEGACY_REPAIR_REQUIRES_REVIEW')
             previous = str(_v(article, "final_text", "") or "").strip()
             body_limit = source_body_hard_limit(
                 channel, article, default_body_limit=TELEGRAM_BODY_SAFE_MAX
@@ -3218,6 +3281,10 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
         if selection.decision == Decision.REJECT:
             self.store.update_article(article_id, decision=str(Decision.REJECT), blocked_by=str(BlockedBy.NONE), reject_reason=selection.reason)
             return selection
+        from .editorial_pipeline_24 import brief_duplicate
+        if duplicate_id := brief_duplicate(self.store, channel, article):
+            self.store.mark_duplicate(article_id, duplicate_id, "STORY_BRIEF_EVENT_DUPLICATE_24")
+            return EditorialOutcome(Decision.REJECT, reason="STORY_BRIEF_EVENT_DUPLICATE_24")
         saturation = topic_saturation_reason(self.store, channel, article)
         if saturation:
             blocked = EditorialOutcome(Decision.REJECT, reason=saturation, fit_score=selection.fit_score, editorial_value_score=selection.editorial_value_score, provider=selection.provider, model=selection.model)

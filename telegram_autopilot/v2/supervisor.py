@@ -291,12 +291,12 @@ class SupervisorService:
         cut60 = datetime.fromtimestamp(now_ts - 3600, tz=timezone.utc).astimezone().isoformat(timespec="seconds")
         out: dict[str, Any] = {}
         with self.store.connect() as con:
-            for ch in con.execute("""SELECT id,name,enabled,max_age_hours,publish_24h,publish_start,publish_end,
+            for ch in con.execute("""SELECT id,name,enabled,max_age_hours,publish_24h,publish_start,publish_end,min_publish_interval_minutes,
                 output_starvation_enabled,output_starvation_window_hours,output_starvation_min_processed,output_starvation_min_published
                 FROM channels WHERE enabled=1 ORDER BY id""").fetchall():
                 cid = int(ch["id"])
                 active = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state IN ('QUEUED','WAITING','LEASED')", (cid,)).fetchone()[0] or 0)
-                due = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='QUEUED' AND available_at<=?", (cid, now_value)).fetchone()[0] or 0)
+                due = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state IN ('QUEUED','WAITING') AND datetime(available_at)<=datetime(?)", (cid, now_value)).fetchone()[0] or 0)
                 # RC6 only looked at active jobs here. Once a job was completed it
                 # disappeared from that query, making real progress invisible.
                 last_job_activity = str(con.execute("SELECT COALESCE(MAX(updated_at),'') FROM jobs WHERE channel_id=?", (cid,)).fetchone()[0] or "")
@@ -304,7 +304,7 @@ class SupervisorService:
                 oldest_due = str(con.execute(
                     """SELECT COALESCE(MIN(CASE WHEN a.source_published_at<>'' THEN a.source_published_at ELSE a.discovered_at END),'')
                        FROM jobs j JOIN articles a ON a.id=j.article_id
-                       WHERE j.channel_id=? AND j.state='QUEUED' AND j.available_at<=?""",
+                       WHERE j.channel_id=? AND j.state IN ('QUEUED','WAITING') AND datetime(j.available_at)<=datetime(?)""",
                     (cid, now_value),
                 ).fetchone()[0] or "")
                 oldest_ts = self._parse_iso(oldest_due)
@@ -410,6 +410,7 @@ class SupervisorService:
                     "published_30m": published_30m,
                     "published_60m": published_60m,
                     "last_publish": last_publish,
+                    "min_publish_interval_minutes": int(ch["min_publish_interval_minutes"] or 0),
                     "publish_24h": bool(ch["publish_24h"]),
                     "publish_start": str(ch["publish_start"] or "07:00"),
                     "publish_end": str(ch["publish_end"] or "00:00"),
@@ -573,6 +574,14 @@ class SupervisorService:
                 and starvation_processed >= starvation_min_processed
                 and starvation_published < starvation_min_published
             )
+            # Short-window warning for a live but editorially stalled channel.
+            # No restarts, forced releases or quality overrides.
+            interval = max(60, int(stats.get('min_publish_interval_minutes') or 30)*60)
+            if (open_now and open_seconds>=max(3600,2*interval) and runtime_age>=max(3600,2*interval)
+                    and not buffered_for_interval and int(stats.get('published_60m') or 0)==0
+                    and int(state.get('jobs_deferred') or 0)>=3
+                    and int(stats.get('ready_buffer_usable') or 0)==0):
+                reasons.append('no publications/60m with repeated deferred jobs and no usable READY')
             if output_starved:
                 reasons.append(
                     f"output starvation: published={starvation_published}/{starvation_min_published}, "

@@ -37,7 +37,7 @@ def test_curry_explicit_owner_calibration():
     assert not hard_editorial_reject(C[2],A[131305],A[131305]['final_text'])
     g=Mock();raw=json.dumps(dict(lead=True,concise=True,clear=True,coherent=True,natural_ukrainian=True,complete=True,grounded=True,interesting=True,reason='Історично винятковий результат.'))
     def run(prompt,**kw):
-        assert 'Каррі' in prompt;kw['validator'](raw);return type('R',(),{'text':raw})()
+        assert 'Тему вже відібрано' in prompt;assert 'Curry' in prompt;kw['validator'](raw);return type('R',(),{'text':raw})()
     g.run.side_effect=run
     assert review(g,C[2],A[131305],A[131305]['final_text'])[0]==()
 

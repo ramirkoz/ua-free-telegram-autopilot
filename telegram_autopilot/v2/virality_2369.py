@@ -17,24 +17,8 @@ def applies(channel):
     return role(channel) in ('science','creative')
 
 def guidance(channel):
-    if not applies(channel): return ''
-    lane = ('CTRL+UA: популярна наука, технології, космос, природа, медицина, психологія та людські історії з пізнавальним ядром.' if role(channel)=='science' else 'ПРОДАНО!: креатив, культура, незвичайні реальні історії, психологія і поведінка людей, експерименти, курйози, дизайн, продукти й кампанії. Комерційна новинка має мати підтверджений реліз або конкретну нову ідею; оригінальний дизайнерський концепт із самостійним вау-фактом допустимий навіть без продажу (Geometry Clock). Не відхиляй таку історію лише за відсутність релізу. Звичайні продукти, їжа, консерви, сезонні смаки, каталоги, дрібні поліпшення та рекламні релізи без справді незвичайної історії відхиляй. Не перетворюй канал на каталог. Ціна і дата релізу — корисні факти, зберігай їх, якщо підтверджено джерелом.')
-    from .compilation_2375 import GUIDANCE
-    from .editorial_integrity_2379 import GUIDANCE as OWNER_2379
-    from .editorial_integrity_2383 import GUIDANCE as OWNER_2383
-    from .editorial_integrity_2384 import GUIDANCE as OWNER_2384
-    from .editorial_integrity_2385 import GUIDANCE as OWNER_2385
-    if role(channel)=='creative': lane += ' '+OWNER_2383+' '+OWNER_2384+' '+OWNER_2385
-    from .editorial_policy_2390 import RULE as RULE_2390, COMMERCIAL as COMMERCIAL_2390
-    lane += " " + RULE_2390 + (" " + COMMERCIAL_2390 if role(channel)=="creative" else "")
-    from .editorial_policy_2388 import SCIENCE_RULE, CREATIVE_RULE
-    lane += ' '+(SCIENCE_RULE if role(channel)=='science' else CREATIVE_RULE)
-    if role(channel)=='creative':
-        from .editorial_policy_2389 import CREATIVE_RULE as OWNER_2389
-        lane += ' '+OWNER_2389
-    from .editorial_policy_2391 import SCIENCE, CREATIVE
-    lane += ' ' + (SCIENCE if role(channel)=='science' else CREATIVE)
-    return RULE+' '+lane+' '+GUIDANCE+' '+OWNER_2379 + (' Корпоративні технологічні презентації із конкретними кейсами та важливі зміни студій розроблення ігор (зокрема NVIDIA та Halo) допустимі; не плутай пов’язані приклади однієї технологічної історії з дайджестом.' if role(channel)=='science' else ' Перший офіційний трейлер популярного фільму або серіалу є допустимим культурним приводом. Рутинні рекламні релізи без самостійного інтересу відхиляй. Зберігай цікаві культурні історії, нестандартні колаборації та реальні нові творчі досягнення.')
+    from .editorial_core_24 import lane_policy
+    return lane_policy(role(channel)) if applies(channel) else ''
 
 def validate_hook(obj):
     if obj.get('decision') == 'publish':

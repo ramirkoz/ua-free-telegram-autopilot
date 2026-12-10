@@ -1,0 +1,379 @@
+"""Opt-in 2.4 editorial path. No Telegram calls; legacy safety gates remain.
+Receipts bind accepted stage results to exact source, policy and stage input.
+"""
+from __future__ import annotations
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass
+from .editorial_core_24 import COMMON, lane_policy, clean_source, field
+
+VERSION = '24-release-v1'  # Existing accepted/carryover receipts remain readable.
+
+class ManualReview24(Exception):
+    """A bounded editorial failure: never restart the paid pipeline automatically."""
+
+@dataclass(frozen=True)
+class StoryBrief:
+    decision: str
+    reason_uk: str
+    lead_fact_uk: str
+    lead_evidence: str
+    supporting_facts: tuple[dict, ...]
+    must_keep: tuple[dict, ...]
+    event_signature: dict
+    uncertainty_uk: str
+    media_intent: str
+    reject_code: str = ''
+    event_type: str = ''
+
+
+def lane(channel):
+    # New path uses an explicitly configured role. No channel-id fallback.
+    from .editorial_human_calibration_236 import _role
+    if str(channel.mode)=='monitoring' and getattr(channel,'pipeline_v3','off')=='on':
+        return 'regional'
+    return _role(channel)
+
+
+def enabled(channel):
+    return getattr(channel, 'pipeline_v3', 'off') == 'on' and bool(lane(channel))
+
+
+def digest(*parts):
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def key(channel, article, *parts):
+    return digest(VERSION, channel.id, lane(channel), repr(channel.policy),
+                  field(article,'source_id'),field(article,'canonical_source_url'),field(article,'source_url'),
+                  field(article,'source_published_at'),field(article,'title'),field(article,'raw_text'),*parts)
+
+
+def get_receipt(store, aid, stage, token):
+    with store.connect() as con:
+        row=con.execute('SELECT payload_json FROM editorial_receipts_24 WHERE article_id=? AND stage=? AND digest=?', (aid,stage,token)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def put_receipt(store, aid, stage, token, payload):
+    with store.connect() as con:
+        con.execute('INSERT INTO editorial_receipts_24(article_id,stage,digest,payload_json) VALUES(?,?,?,?) ON CONFLICT(article_id,stage,digest) DO UPDATE SET payload_json=excluded.payload_json',
+                    (aid,stage,token,json.dumps(payload,ensure_ascii=False,separators=(',',':'))))
+
+
+def _source(article):
+    return clean_source(str(field(article,'raw_text')),str(field(article,'title')))
+
+
+def _bounded_source(article):
+    # Do not silently remove evidence from the tail. A long source is a manual
+    # development hold until excerpt selection is explicitly implemented.
+    source=_source(article)
+    if not source.strip() or len(source)>24000:
+        raise ManualReview24('SOURCE_EMPTY_OR_EXCERPT_REQUIRED')
+    return source
+
+
+def _block(instructions, **data):
+    raw=json.dumps(data,ensure_ascii=False,sort_keys=True)
+    nonce=digest(raw)[:16]
+    while nonce in raw: nonce=digest(nonce)[:16]
+    return instructions+'\nSOURCE:\n<<<DATA '+nonce+'>>>\n'+raw+'\n<<<END DATA '+nonce+'>>>'
+
+
+def _str(obj,k,maximum=500,required=True):
+    v=obj.get(k,'')
+    if not isinstance(v,str) or len(v)>maximum or (required and not v.strip()):
+        raise ValueError('BRIEF24_FIELD_'+k)
+    return v.strip()
+
+
+def _reason(obj):
+    # Older selector/reviewer models occasionally use the legacy field name.
+    # Accept the exact nonempty diagnostic, never synthesize an approval reason.
+    reason=obj.get('reason_uk',obj.get('reason',''))
+    if 'reason_uk' in obj and 'reason' in obj and obj['reason_uk']!=obj['reason']:
+        raise ValueError('BRIEF24_CONFLICTING_REASON')
+    if not isinstance(reason,str) or not reason.strip() or len(reason)>1200:
+        raise ValueError('BRIEF24_FIELD_reason_uk')
+    return reason.strip()
+
+
+def parse_brief(raw, source, *, regional=False):
+    obj=json.loads(raw)
+    if not isinstance(obj,dict): raise ValueError('BRIEF24_OBJECT')
+    decision=_str(obj,'decision',10)
+    reason=_reason(obj)
+    code=_str(obj,'reject_code',40,False)
+    if decision=='reject':
+        if code not in {'off_topic','routine_pr','catalog','no_new_fact','thin_source','unsafe','other'}:
+            raise ValueError('BRIEF24_REJECT_CODE')
+        return StoryBrief(decision,reason,'','',(),(),{},'','none',code)
+    if decision!='publish' or code: raise ValueError('BRIEF24_DECISION')
+    def evidence(v):
+        if not isinstance(v,str) or not 12<=len(v)<=320 or ' '.join(v.split()) not in ' '.join(source.split()):
+            raise ValueError('BRIEF24_UNVERIFIED_EVIDENCE')
+        return v
+    def facts(k,n):
+        values=obj.get(k)
+        if not isinstance(values,list) or len(values)>n: raise ValueError('BRIEF24_FACT_LIST')
+        out=[]
+        for f in values:
+            if not isinstance(f,dict): raise ValueError('BRIEF24_FACT')
+            out.append({'fact_uk':_str(f,'fact_uk',300),'evidence':evidence(f.get('evidence'))})
+        return tuple(out)
+    sig=obj.get('event_signature')
+    if not isinstance(sig,dict) or set(sig)!={'actor','action','object','place','date'}: raise ValueError('BRIEF24_SIGNATURE')
+    sig={k:_str(sig,k,150,k in ('actor','action','object')) for k in sig}
+    if sig['date'] and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',sig['date']): raise ValueError('BRIEF24_DATE')
+    media=_str(obj,'media_intent',20)
+    if media not in ('none','image_ok','video_central'): raise ValueError('BRIEF24_MEDIA')
+    event_type=_str(obj,'event_type',40,regional)
+    if regional:
+        from .editorial import MONITORING_EVENT_TYPES
+        if event_type not in MONITORING_EVENT_TYPES or type(obj.get('settled')) is not bool: raise ValueError('BRIEF24_EVENT_TYPE')
+        if event_type=='attack_summary' and obj.get('settled') is not True: raise ValueError('BRIEF24_UNSETTLED')
+    return StoryBrief(decision,reason,_str(obj,'lead_fact_uk',300),evidence(obj.get('lead_evidence')),facts('supporting_facts',5),facts('must_keep',8),sig,_str(obj,'uncertainty_uk',300,False),media,event_type=event_type)
+
+
+def select_prompt(channel,article,source):
+    instructions='\n'.join((COMMON,lane_policy(lane(channel)),
+        'Визнач тему один раз. Пиши reason_uk до 240 символів. Для publish: головний факт, лише необхідні додаткові факти (supporting_facts 0–5, must_keep 0–8; якщо немає — []). Не дублюй один факт у двох масивах. lead_fact_uk і fact_uk до 300 символів. Кожен факт має evidence — дослівну неперервну цитату 12–320 символів з тіла джерела (не заголовка). Не використовуй меню. Познач невизначеність та намір медіа.',
+        'JSON: decision publish|reject, reason_uk, reject_code (порожній для publish; off_topic|routine_pr|catalog|no_new_fact|thin_source|unsafe|other для reject), lead_fact_uk, lead_evidence, supporting_facts і must_keep (масиви {fact_uk,evidence}), event_signature {actor,action,object,place,date} (actor/action/object обов’язкові, до 150 символів кожне; place/date можуть бути порожні, date YYYY-MM-DD), uncertainty_uk (до 300 символів, може бути порожня), media_intent none|image_ok|video_central. Для reject достатньо перших трьох полів.',
+        'Погоджена політика має пріоритет над старими прикладами. Додаткові сумісні обмеження оператора: '+channel.policy.rejection_rules,
+        'Додаткові правила відбору: '+channel.policy.selection_rules+'\n'+channel.policy.selector_extra_prompt))
+    if lane(channel)=='regional':
+        from .editorial import MONITORING_EVENT_TYPES
+        instructions+='\nДля publish: event_type (точно один із: '+', '.join(MONITORING_EVENT_TYPES)+'), settled (JSON true/false, не рядок). Застосуй явні дозволи і заборони каналу; не приймай поточний рух загроз.'
+    return _block(instructions,title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=source)
+
+
+def choose(engine,channel,article):
+    from .editorial import EditorialOutcome
+    from .domain import Decision
+    source=_bounded_source(article); aid=int(field(article,'id')); token=key(channel,article,'brief'); regional=lane(channel)=='regional'
+    cached=get_receipt(engine.store,aid,'brief',token)
+    if cached is None:
+        r=engine.gateway.run(select_prompt(channel,article,source),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
+        brief=parse_brief(r.text,source,regional=regional); cached={'raw':r.text,'provider':r.provider,'model':r.model}
+        put_receipt(engine.store,aid,'brief',token,cached)
+    else: brief=parse_brief(cached['raw'],source,regional=regional)
+    if regional and brief.decision=='publish' and brief.event_type in (channel.policy.blocked_event_types() | {'alert_threat','attack_in_progress','private_ad','missing_person','repost','ritual'}):
+        return EditorialOutcome(Decision.REJECT, reason='MONITORING_EVENT_TYPE_BLOCKED: '+brief.event_type, fit_score=0)
+    return EditorialOutcome(Decision.PUBLISH if brief.decision=='publish' else Decision.REJECT,
+        reason='STORY_BRIEF_24: '+brief.reason_uk,angle=brief.lead_fact_uk,fit_score=80 if brief.decision=='publish' else 0,provider=cached['provider'],model=cached['model'])
+
+
+def brief_for(store,channel,article):
+    cached=get_receipt(store,int(field(article,'id')),'brief',key(channel,article,'brief'))
+    if not cached: raise ManualReview24('STORY_BRIEF_MISSING_OR_CHANGED')
+    brief=parse_brief(cached['raw'],_bounded_source(article),regional=lane(channel)=='regional')
+    if brief.decision!='publish': raise ManualReview24('STORY_BRIEF_REJECTED')
+    return brief
+
+
+def writer_prompt(channel,article,source,brief,hard):
+    rules='\n'.join((COMMON,'Напиши готовий український Telegram-пост. Перше речення — головний факт; далі тільки необхідні подробиці. Не реферуй, не дописуй воду, не переоцінюй тему. Для дизайну поясни незвичайну ідею, не перелічуй каталог характеристик. Збережи всі must_keep, істотні умови та невизначеність. Не вигадуй розшифрування скорочень. Не додавай футера.',
+        'Максимум '+str(hard)+' символів, мінімуму заради обсягу немає. Поверни лише текст.',
+        ('Спочатку місцева подія і наслідки, точна географія, час, адреси, маршрути, атрибуція. Одне завершене речення достатнє. ' if lane(channel)=='regional' else '')+'Сумісні правила стилю оператора: '+channel.policy.writing_rules+'\n'+channel.policy.style_rules+'\n'+channel.policy.writer_extra_prompt))
+    from .source_attribution import source_body_context_name
+    named=source_body_context_name(channel,article)
+    if named: rules+='\nНазви підтверджене джерело в тілі відповідно до налаштувань каналу.'
+    return _block(rules,title=str(field(article,'title')),source=source,brief=asdict(brief),source_name=named)
+
+
+CHECKS=('lead','grounded','complete','natural_ukrainian','no_padding')
+def parse_review(raw,text):
+    obj=json.loads(raw)
+    if not isinstance(obj,dict): raise ValueError('REVIEW24_OBJECT')
+    v=_str(obj,'verdict',10); reason=_reason(obj); checks=obj.get('checks'); issues=obj.get('issues')
+    if not isinstance(checks,dict) or set(checks)!=set(CHECKS) or any(type(x) is not bool for x in checks.values()): raise ValueError('REVIEW24_CHECKS')
+    if not isinstance(issues,list) or len(issues)>6: raise ValueError('REVIEW24_ISSUES')
+    if v=='publish':
+        from .editorial_policy_2390 import contradiction
+        from .editorial_voice_2392 import contradictory_approval
+        if not all(checks.values()) or issues or contradiction(reason) or contradictory_approval(reason): raise ValueError('REVIEW24_CONTRADICTION')
+    elif v in ('fix','reject'):
+        if all(checks.values()) or not issues: raise ValueError('REVIEW24_CONTRADICTION')
+        for i in issues:
+            if not isinstance(i,dict): raise ValueError('REVIEW24_ISSUE')
+            q=_str(i,'quote',1000)
+            if text.count(q)!=1: raise ValueError('REVIEW24_QUOTE_NOT_UNIQUE')
+            if i.get('type') not in ('ungrounded','missing_fact','lost_lead','calque','padding','wrong_number','other'): raise ValueError('REVIEW24_TYPE')
+            if v=='fix' and ('replacement' not in i or not isinstance(i['replacement'],str) or len(i['replacement'])>1000): raise ValueError('REVIEW24_REPLACEMENT')
+    else: raise ValueError('REVIEW24_VERDICT')
+    return {**obj,'reason_uk':reason}
+
+
+def review_prompt(article,source,brief,text):
+    return _block(COMMON+'\nНезалежно перевір POST, не оцінюй тему знову. lead: головний факт на початку; grounded: кожен факт підтриманий джерелом; complete: збережені істотні умови і must_keep; natural_ukrainian: природна мова; no_padding: немає води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (непорожня причина до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки додай evidence — дослівний уривок SOURCE (12–320 символів), який підтверджує replacement. Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement — точний виправлений текст (до 1000 символів) або порожній рядок для вилучення. Не додавай непідтверджених фактів; для пропущеного факту заміни найближче речення. Для publish усі true і issues=[].',source=source,title=str(field(article,'title')),brief=asdict(brief),post=text)
+
+
+def repair_exact(text,issues):
+    spans=[]
+    for i in issues:
+        q=i['quote'].strip(); start=text.index(q); spans.append((start,start+len(q),i['replacement']))
+    spans.sort()
+    if any(a[1]>b[0] for a,b in zip(spans,spans[1:])): raise ManualReview24('OVERLAPPING_REPAIR')
+    result=text
+    for start,end,replacement in reversed(spans): result=result[:start]+replacement+result[end:]
+    return result.strip()
+
+
+def qa(channel,article,text):
+    from .editorial import prepublish_quality_issues, _is_editorial_prompt_echo
+    from .source_fact_integrity import non_overridable_quality_issues
+    from .study_result_completeness_2347 import study_results_missing_2347
+    from .terminal_text_guard_228 import incomplete_terminal_text_228
+    extra = [study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text)]
+    if _is_editorial_prompt_echo(text): extra.append('PROMPT_ECHO')
+    return (*tuple(x for x in extra if x),*non_overridable_quality_issues(channel,article,text),*prepublish_quality_issues(channel,article,text))
+
+
+def write(engine,channel,article,selection,hard):
+    from .editorial import EditorialOutcome, _rc111_prepare_candidate
+    from .domain import Decision
+    store=engine.store; aid=int(field(article,'id')); source=_bounded_source(article); brief=brief_for(store,channel,article)
+    token=key(channel,article,'draft',asdict(brief),hard)
+    cached=get_receipt(store,aid,'draft',token)
+    if cached is None:
+        r=engine.gateway.run(writer_prompt(channel,article,source,brief,hard),purpose='writer',max_output_tokens=1200,timeout_seconds=60)
+        text=_rc111_prepare_candidate(channel,article,r.text,hard_max_chars=hard,min_chars=0)
+        from .publication_markup_2347 import normalize_plaintext_markup_2347
+        text=normalize_plaintext_markup_2347(text)
+        if lane(channel)=='regional':
+            from .publisher import strip_monitoring_system_placeholders
+            from ..fact_guard import clean_orphan_video_cues
+            text=clean_orphan_video_cues(strip_monitoring_system_placeholders(text))
+        if store.source_strip_body_links(int(field(article,'source_id',0))):
+            from .publisher import _strip_all_publication_links
+            text=_strip_all_publication_links(text)
+        cached={'text':text,'provider':r.provider,'model':r.model}; put_receipt(store,aid,'draft',token,cached)
+    text=cached['text']; draft=text
+    # Preserve the draft for a manual decision; never regenerate it on QA failure.
+    store.update_article(aid,draft_text=draft)
+    draft_issues=qa(channel,article,text)
+    review_token=key(channel,article,'review',asdict(brief),text)
+    rv=get_receipt(store,aid,'review',review_token)
+    if rv is None:
+        prompt=review_prompt(article,source,brief,text)
+        if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:160] for i in draft_issues[:4]))+'\n'+prompt
+        r=engine.gateway.run(prompt,validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=1536,json_mode=True,timeout_seconds=45)
+        rv=parse_review(r.text,text); put_receipt(store,aid,'review',review_token,rv)
+    else: rv=parse_review(json.dumps(rv,ensure_ascii=False),text)
+    if rv['verdict']=='reject': raise ManualReview24('REVIEW_REJECT')
+    if rv['verdict']=='fix':
+        text=repair_exact(text,rv['issues'])
+        if text==draft or qa(channel,article,text): raise ManualReview24('REPAIR_DETERMINISTIC_QA')
+        # Repaired semantic claims cannot be independently proven by lexical QA.
+        # Only pure deletions are accepted without another semantic call. Other
+        # changes are retained for review, rather than silently authorizing them.
+        if (any(i['replacement'] or i['type'] not in ('padding','ungrounded') for i in rv['issues'])
+                or not all(rv['checks'][k] for k in ('lead','complete','natural_ukrainian'))):
+            put_receipt(store,aid,'repair_candidate',review_token,{'text':text})
+            # No invented correction: a substantive replacement must carry
+            # exact evidence; then the reviewer checks the patched body ONCE.
+            # A second fix/reject is terminal manual review, not a new loop.
+            if any(i['replacement'] and (not isinstance(i.get('evidence'),str) or not 12<=len(i['evidence'])<=320 or ' '.join(i['evidence'].split()) not in ' '.join(source.split())) for i in rv['issues']):
+                raise ManualReview24('REPAIR_REQUIRES_SEMANTIC_ACCEPTANCE')
+            repair_token=key(channel,article,'repair_review',review_token,text)
+            confirmation=get_receipt(store,aid,'repair_review',repair_token)
+            if confirmation is None:
+                r=engine.gateway.run(review_prompt(article,source,brief,text),validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=1536,json_mode=True,timeout_seconds=45)
+                confirmation=parse_review(r.text,text)
+                put_receipt(store,aid,'repair_review',repair_token,confirmation)
+            confirmation=parse_review(json.dumps(confirmation,ensure_ascii=False),text)
+            if confirmation['verdict']!='publish':raise ManualReview24('REPAIR_REJECTED')
+            rv=confirmation
+            review_token=repair_token
+    if not text or len(text)>hard or qa(channel,article,text): raise ManualReview24('FINAL_QA')
+    put_receipt(store,aid,'accepted',key(channel,article,'accepted',text),{'reason':rv['reason_uk'],'review_digest':review_token})
+    return EditorialOutcome(Decision.PUBLISH,reason=selection.reason,angle=selection.angle,fit_score=selection.fit_score,draft_text=draft,final_text=text,provider=cached['provider'],model=cached['model'])
+
+
+def acceptance(store,channel,article,text):
+    if not enabled(channel): return ''
+    rv=get_receipt(store,int(field(article,'id')),'accepted',key(channel,article,'accepted',text))
+    return str(rv['reason']) if rv else ''
+
+
+def central_video_intent(store,channel,article):
+    if not enabled(channel): return None
+    try: return brief_for(store,channel,article).media_intent=='video_central'
+    except (ManualReview24,ValueError): return None
+
+def requires_central_video(store,channel,article):
+    return central_video_intent(store,channel,article) is True
+
+
+def activate_configured_channels(store):
+    """One-time per role, before workers start. Explicit off remains off.
+
+    Carryover marks only existing READY text, not approval to send it. Those
+    items retain all legacy source/reader/media/delivery checks.
+    """
+    activated = 0
+    for row in store.list_channels(enabled_only=True):
+        channel = store.get_channel(int(row['id']))
+        from .monitoring_short_material_2352 import regional_dispatch_2367
+        from dataclasses import replace
+        if not lane(channel) and not regional_dispatch_2367(channel):
+            continue
+        # Regional carryover keys must use the role of the activated channel.
+        channel=replace(channel,pipeline_v3='on')
+        with store.connect() as con:
+            con.execute('BEGIN IMMEDIATE')
+            if con.execute('SELECT 1 FROM editorial_pipeline_24 WHERE channel_id=?', (channel.id,)).fetchone():
+                con.commit()
+                continue
+            ready = con.execute("SELECT * FROM articles WHERE channel_id=? AND stage='READY' AND decision='PUBLISH' AND final_text<>''", (channel.id,)).fetchall()
+            for a in ready:
+                token = key(channel, a, 'carryover', str(a['final_text']).strip())
+                con.execute("INSERT OR IGNORE INTO editorial_receipts_24 VALUES(?, 'carryover', ?, '{}')", (a['id'], token))
+            con.execute("INSERT INTO editorial_pipeline_24 VALUES(?, 'on')", (channel.id,))
+            con.commit()
+            activated += 1
+    return activated
+
+
+def carryover(store, channel, article, text):
+    if not enabled(channel): return False
+    return get_receipt(store, int(field(article,'id')), 'carryover', key(channel,article,'carryover',str(text).strip())) is not None
+
+
+def _normalized(value):
+    import unicodedata
+    return ' '.join(re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', str(value)).casefold(), re.UNICODE))
+
+
+def _same_brief_event(current, prior):
+    """Only exact normalized event identity and no additional claimed facts.
+    Distinct/unknown dates and new details must not be suppressed. The old
+    independent dedupe guards still operate. No inferred semantic equivalence.
+    """
+    a,b=current.event_signature,prior.event_signature
+    if not a.get('date') or not b.get('date'): return False
+    if any(_normalized(a[k]) != _normalized(b[k]) for k in ('actor','action','object','place','date')): return False
+    if _normalized(current.lead_fact_uk) != _normalized(prior.lead_fact_uk): return False
+    if _normalized(current.uncertainty_uk) != _normalized(prior.uncertainty_uk): return False
+    def facts(brief):
+        return {_normalized(x['fact_uk']) for x in (*brief.supporting_facts,*brief.must_keep)}
+    return facts(current) <= facts(prior)
+
+
+def brief_duplicate(store,channel,article,*,published_only=False):
+    from .editorial_core_24 import eligible_duplicate_winner
+    if not enabled(channel): return None
+    try: current=brief_for(store,channel,article)
+    except (ManualReview24,ValueError): return None
+    with store.connect() as con:
+        rows=con.execute("""SELECT a.* FROM articles a WHERE a.channel_id=? AND a.id<>? AND a.stage IN ('PUBLISHED','READY') AND datetime(CASE WHEN a.published_at<>'' THEN a.published_at ELSE a.discovered_at END)>=datetime('now',?) ORDER BY CASE WHEN a.stage='PUBLISHED' THEN 0 ELSE 1 END,a.id DESC LIMIT 350""",(channel.id,int(field(article,'id')),f'-{max(1,int(channel.dedupe_window_hours))} hours')).fetchall()
+    for prior in rows:
+        if not eligible_duplicate_winner(prior) or (published_only and prior['stage']!='PUBLISHED'): continue
+        # READY with a missing/stale acceptance is not an eligible winner.
+        if prior['stage']=='READY' and not acceptance(store,channel,prior,prior['final_text']): continue
+        try: previous=brief_for(store,channel,prior)
+        except (ManualReview24,ValueError): continue
+        if _same_brief_event(current,previous): return int(prior['id'])
+    return None

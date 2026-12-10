@@ -19,7 +19,7 @@ class Tests(unittest.TestCase):
   for i in [1,2]:
    self.assertEqual(EditorialEngine.select(None,C[i],r).decision,Decision.REJECT)
    self.assertEqual(hard_editorial_reject(C[i],r),'OWNER_AUDIENCE_REJECT_2370')
-  self.assertIn('Японії',guidance(C[1]));self.assertEqual(guidance(C[3]),'')
+  self.assertIn('Не вимагай світового прориву',guidance(C[1]));self.assertEqual(guidance(C[3]),'')
  def test_broad_contract(self):
   o={'decision':'publish','hook_type':'research','retellable':True,'broad':True,'angle':'Нове дослідження пояснило механізм людської пам’яті.'}
   self.assertEqual(validate_hook(o),o)

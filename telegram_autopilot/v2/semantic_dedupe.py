@@ -421,6 +421,9 @@ class SemanticDedupeEngine(DedupeEngine):
             raise KeyError(article_id)
         channel = self.store.get_channel(int(current["channel_id"]))
         hours = int(channel.dedupe_window_hours if channel else 72)
+        from .editorial_pipeline_24 import brief_duplicate
+        if channel and (prior_id := brief_duplicate(self.store, channel, current, published_only=published_only)):
+            return DedupeResult("DUPLICATE", prior_id, "STORY_BRIEF_EVENT_DUPLICATE_24")
 
         if published_only:
             age = f"-{max(1, hours)} hours"
@@ -441,6 +444,17 @@ class SemanticDedupeEngine(DedupeEngine):
         for candidate in candidates:
             if str(candidate["decision"]) == str(Decision.DUPLICATE):
                 continue
+            from .editorial_core_24 import eligible_duplicate_winner
+            if not eligible_duplicate_winner(candidate):
+                continue
+            if channel and getattr(channel,'pipeline_v3','off')=='on' and candidate['stage']=='READY':
+                from .editorial_pipeline_24 import acceptance, carryover
+                if not (acceptance(self.store,channel,candidate,candidate['final_text']) or carryover(self.store,channel,candidate,candidate['final_text'])):
+                    continue
+            if channel and str(channel.mode)=='monitoring':
+                from .regional_event_24 import same_recognition
+                if same_recognition(current,candidate):
+                    return DedupeResult('DUPLICATE',int(candidate['id']),'REGIONAL_CIVIC_RECOGNITION_24')
             same, reason = semantic_same_event(current, candidate)
             if same:
                 return DedupeResult("DUPLICATE", int(candidate["id"]), reason)

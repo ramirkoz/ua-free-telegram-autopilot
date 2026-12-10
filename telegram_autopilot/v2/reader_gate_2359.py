@@ -24,6 +24,35 @@ def parse_verdict(raw, creative=False, *, story_contract=False):
     return issues, reason.strip()
 
 def review(gateway, channel, article, text, *, verified_update=False):
+    from .editorial_owner_2368 import role
+    from .economy_2371 import selected_hook
+    from .editorial_core_24 import clean_source, reader_prompt
+    from .editorial_policy_2391 import copy_issues
+    from .editorial_voice_2392 import copy_issues as voice_issues
+    lane = role(channel)
+    if not lane:
+        return _legacy_review(gateway, channel, article, text, verified_update=verified_update)
+    source = clean_source(str(article['raw_text'] or ''), str(article['title'] or ''))
+    if not source.strip():
+        return ('grounded',), 'Відсутній оригінальний текст.'
+    if lane == 'regional' and not verified_update:
+        if missing := copy_issues(lane, article, text):
+            return ('complete',), '; '.join(missing)
+    if bad := voice_issues(lane, article, text):
+        return ('natural_ukrainian',), '; '.join(bad)
+    story_contract = lane in ('science', 'creative')
+    # Compatibility with existing verdict shape; no second topic selection.
+    creative = story_contract and not selected_hook(channel, article)
+    prompt = reader_prompt(lane, str(article['title'] or ''), source, text,
+                           hook=selected_hook(channel, article),
+                           creative=creative, verified_update=verified_update)
+    result = gateway.run(prompt, validator=lambda raw: parse_verdict(raw, creative, story_contract=story_contract),
+                         max_output_tokens=1024, timeout_seconds=40,
+                         purpose='reader_gate', json_mode=True)
+    return parse_verdict(result.text, creative, story_contract=story_contract)
+
+
+def _legacy_review(gateway, channel, article, text, *, verified_update=False):
     from .editorial_human_calibration_236 import calibrated_editorial_role
     from .virality_2369 import applies, guidance
     viral = applies(channel)

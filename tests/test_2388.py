@@ -34,11 +34,11 @@ def test_all_copy_and_reader_prompts_owner_policy(cid):
  args=dict(source_name='Test',title=a['title'],source=a['raw_text'],minimum=700,maximum=850,hard=900)
  for draft in [None,'Draft.']:
   p=copy_prompt(C[cid],**args,draft=draft)
-  assert 'ПРІОРИТЕТ ВЛАСНИКА 2.3.88' in p and 'Не додавай дисклеймерів' in p
-  assert 'SOURCE:\n'+a['raw_text'] in p
+  assert 'шаблонних дисклеймерів' in p and 'реальну невизначеність' in p and 'ПРІОРИТЕТ ВЛАСНИКА 2.3.88' not in p
+  assert a['raw_text'] in p and '<<<END SOURCE' in p
  g=Mock()
  def run(prompt,**kwargs):
-  assert 'не вимагай окремих загальних застережень' in prompt
+  assert 'Не вимагай шаблонних дисклеймерів' in prompt and 'реальну невизначеність' in prompt
   raw=json.dumps(dict(lead=True,concise=True,clear=True,coherent=True,natural_ukrainian=True,complete=True,grounded=True,interesting=True,reason='Факт передано.'))
   kwargs['validator'](raw);return SimpleNamespace(text=raw)
  g.run.side_effect=run

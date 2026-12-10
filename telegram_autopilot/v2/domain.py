@@ -190,6 +190,7 @@ class ChannelConfig:
     media_min_text_chars: int = 500
     facebook_page_ids: list[str] = field(default_factory=list)
     policy: ChannelPolicy = field(default_factory=ChannelPolicy)
+    pipeline_v3: str = "off"
 
 
 @dataclass(slots=True)

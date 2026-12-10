@@ -269,12 +269,12 @@ class Publisher:
             # article's text. The existing source URL and final caption stay immutable.
             candidates = list(refreshed.media_urls or [])
             meta = layout.get("featured_meta")
-            if not candidates and isinstance(meta, dict) and meta.get("provenance") in {"jsonld_article_image", "verified_og", "page_hero", "verified_video_poster"}:
+            if isinstance(meta, dict) and meta.get("provenance") in {"jsonld_article_image", "verified_og", "page_hero", "verified_video_poster"}:
                 # These provenances are assigned by the existing exact-page
                 # extractor; never reconstruct URLs from asset keys or alt text.
                 featured = str(layout.get("featured") or "")
-                if featured:
-                    candidates.append(featured)
+                if featured and featured not in candidates:
+                    candidates.insert(0, featured)
             if not candidates:
                 return article, current, "no_source_media"
             from ..media import valid_public_media
@@ -657,7 +657,6 @@ class Publisher:
                 checkpoints = {}
             # Editorial-only rolling window mirrors ingest + worker.
             # Never waive the checkpoint/discovery-time/replay fence.
-            from .domain import ChannelMode
             editorial_hours = (
                 min(24, max(1, int(channel.max_age_hours or 24)))
                 if channel.mode == ChannelMode.EDITORIAL else 0
@@ -668,6 +667,10 @@ class Publisher:
                 discovered_at=str(article["discovered_at"] or ""),
                 rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
             )
+            if stale_reason == "SOURCE_PREDATES_RUNTIME_START":
+                from .retry_recovery_242 import allowed
+                if allowed(self.store, channel, article, started_at):
+                    stale_reason = ""
             if stale_reason:
                 self.store.reject_editorial_article(article_id, "SOURCE_FRESHNESS:" + stale_reason)
                 event("publish", "stale source refused before Telegram", level=30,
@@ -739,6 +742,8 @@ class Publisher:
                 self.store.mark_duplicate(article_id, previous_campaign, "COMMERCIAL_CAMPAIGN_ALREADY_PUBLISHED")
                 return "DUPLICATE_PUBLISHED"
         current_text = str(article["final_text"] or "").strip()
+        from .editorial_pipeline_24 import carryover as carryover24
+        legacy_carryover24 = carryover24(self.store, channel, article, current_text)
         strip_body_links = self.store.source_strip_body_links(int(article["source_id"]))
         if strip_body_links:
             sanitized = _strip_all_publication_links(current_text)
@@ -794,6 +799,18 @@ class Publisher:
             article = self.store.get_article(article_id) or article
             event("publish", "normalized plain-text formatting and orphan video cues",
                   channel_id=channel_id, article_id=article_id)
+        from .editorial_pipeline_24 import acceptance as acceptance24, enabled as pipeline24_enabled
+        pipeline24 = pipeline24_enabled(channel) and not legacy_carryover24
+        if pipeline24 and not acceptance24(self.store, channel, article, current_text):
+            self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
+                error_code="MANUAL_REVIEW_24", detail="New pipeline acceptance missing or stale")
+            return "QUALITY_BLOCKED"
+        def quality_rewrite(*args, **kwargs):
+            if pipeline24 or legacy_carryover24:
+                self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
+                    error_code="MANUAL_REVIEW_24", detail=str(kwargs.get("error_code", "PREPUBLISH_QA")))
+                return "QUALITY_BLOCKED"
+            return self.store.requeue_quality_rewrite(*args, **kwargs)
         # Study reviews must contain a measured result, not only details
         # about sample size and experiment duration. Re-check old READY at
         # publication to prevent stale drafts from bypassing the writer gate.
@@ -801,7 +818,7 @@ class Publisher:
             from .study_result_completeness_2347 import study_results_missing_2347
             missing_result = study_results_missing_2347(article, current_text)
             if missing_result:
-                outcome = self.store.requeue_quality_rewrite(
+                outcome = quality_rewrite(
                     article_id, error_code=missing_result.split(":", 1)[0],
                     detail=missing_result, max_attempts=3,
                 )
@@ -814,7 +831,7 @@ class Publisher:
         from .terminal_text_guard_228 import incomplete_terminal_text_228
         terminal_error = incomplete_terminal_text_228(current_text)
         if terminal_error:
-            outcome = self.store.requeue_quality_rewrite(
+            outcome = quality_rewrite(
                 article_id, error_code=terminal_error,
                 detail="Публікація обривається всередині речення; виправити за першоджерелом.",
                 max_attempts=3,
@@ -855,6 +872,9 @@ class Publisher:
                         self.store.update_article(article_id, final_text=update)
                         article = self.store.get_article(article_id) or article
                     verified_update_2389 = True
+                    if pipeline24:
+                        from .editorial_pipeline_24 import put_receipt, key
+                        put_receipt(self.store,article_id,'accepted',key(channel,article,'accepted',update),{'reason':'verified deterministic committed correction'})
                     event("editorial", "verified aggregate correction at delivery 2389",
                           channel_id=channel_id, article_id=article_id)
         # 2.3.40: cross-source science milestone duplicate at the final
@@ -942,7 +962,7 @@ class Publisher:
         hard_source_issues = non_overridable_quality_issues(channel, article, current_text)
         if hard_source_issues:
             detail = "; ".join(hard_source_issues[:6])
-            outcome = self.store.requeue_quality_rewrite(
+            outcome = quality_rewrite(
                 article_id, error_code="PREPUBLISH_SOURCE_SAFETY",
                 detail=detail, max_attempts=2 if "MONITORING_SOURCE_POLARITY_FLIP" in detail else 3,
             )
@@ -955,7 +975,7 @@ class Publisher:
                      else prepublish_quality_issues(channel, article, current_text))
         if qa_issues:
             detail = "; ".join(qa_issues[:6])
-            outcome = self.store.requeue_quality_rewrite(
+            outcome = quality_rewrite(
                 article_id, error_code="PREPUBLISH_QA", detail=detail, max_attempts=3
             )
             event(
@@ -1076,7 +1096,7 @@ class Publisher:
         except TelegramError as exc:
             detail = str(exc)
             if "перевищує ліміт" in detail.casefold():
-                outcome = self.store.requeue_quality_rewrite(article_id, error_code="TELEGRAM_OVERSIZE", detail=detail, max_attempts=3)
+                outcome = quality_rewrite(article_id, error_code="TELEGRAM_OVERSIZE", detail=detail, max_attempts=3)
                 event("publish", "oversize article removed from READY and queued for rewrite", level=30, channel_id=channel_id, article_id=article_id, chars=len(text), outcome=outcome)
                 return outcome
             self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY, error_code="TELEGRAM_TEXT_INVALID", detail=detail)
@@ -1105,9 +1125,12 @@ class Publisher:
             media_drop_reasons=dict(getattr(bundle, "drop_reasons", ()) or ()),
         )
         from ..video_recovery_2381 import central_video_signal
+        from .editorial_pipeline_24 import central_video_intent
+        intent24=central_video_intent(self.store,channel,article) if pipeline24 else None
+        headline_video=central_video_signal(str(article['title'] or ''),'')
         central_video_required_2387 = bool(channel.mode == ChannelMode.EDITORIAL
             and bundle.source_kind != "telegram"
-            and central_video_signal(str(article["title"] or ""), str(article["raw_text"] or "")))
+            and (headline_video or (intent24 if intent24 is not None else central_video_signal(str(article["title"] or ""), str(article["raw_text"] or "")))))
         if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in bundle.items):
             return self._central_video_backoff_2387(article, bundle, channel_id)
         if policy == "required" and not bundle.count:
@@ -1153,7 +1176,20 @@ class Publisher:
         from .ai_cost_2360 import review_receipt, save_review_receipt
         from .ai_economics_237 import ai_article_scope
         from .reader_gate_2359 import review
-        reader_reason = review_receipt(self.store, channel, article, text)
+        from .editorial_core_24 import verified_schedule_body
+        verified_schedule = verified_schedule_body(channel, article, text)
+        reader_reason = ("verified source schedule 24" if verified_schedule else
+                         review_receipt(self.store, channel, article, text))
+        if verified_schedule:
+            event("editorial", "verified deterministic schedule skips reader 24",
+                  channel_id=channel_id, article_id=article_id, ai_calls_saved=1)
+        from .editorial_pipeline_24 import acceptance as acceptance24, enabled as pipeline24_enabled
+        if pipeline24:
+            reader_reason = acceptance24(self.store, channel, article, text)
+            if not reader_reason:
+                self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
+                    error_code="MANUAL_REVIEW_24", detail="New pipeline acceptance missing or stale")
+                return "QUALITY_BLOCKED"
         if not reader_reason:
             if not hasattr(self, "_reader_gateway_2359"):
                 self._reader_gateway_2359 = AIGateway(self.store)
@@ -1170,13 +1206,8 @@ class Publisher:
                     error_code="READER_GATE_2359_UNAVAILABLE", detail=str(exc), retry_seconds=300, count_attempt=False)
                 return "READER_GATE_2359_UNAVAILABLE"
             if reader_issues:
-                from .virality_2369 import applies
-                if applies(channel) and reader_reason.startswith('NO_STORY:') and ('interesting' in reader_issues or (channel_id in (1, 2) and 'complete' in reader_issues)):
-                    self.store.reject_editorial_article(article_id, "VIRALITY_2369_FINAL_REJECT: " + reader_reason)
-                    event("editorial", "virality final rejected 2369", channel_id=channel_id, article_id=article_id, reason=reader_reason)
-                    return "VIRALITY_2369_FINAL_REJECT"
                 detail = "READER_GATE_2359: " + ", ".join(reader_issues) + "; " + reader_reason
-                outcome = self.store.requeue_quality_rewrite(article_id,
+                outcome = quality_rewrite(article_id,
                     error_code="READER_GATE_2359", detail=detail, max_attempts=2)
                 event("editorial", "reader acceptance blocked READY", channel_id=channel_id,
                       article_id=article_id, detail=detail, outcome=outcome)
