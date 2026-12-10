@@ -582,6 +582,20 @@ class SupervisorService:
                     and int(state.get('jobs_deferred') or 0)>=3
                     and int(stats.get('ready_buffer_usable') or 0)==0):
                 reasons.append('no publications/60m with repeated deferred jobs and no usable READY')
+            # 2.4.3: short cadence starvation is distinct from the operator's
+            # 4-hour minimum-output alarm. No requeue or publication override.
+            last_delivery = self._parse_iso(str(stats.get('last_publish') or ''))
+            cadence_output_starved = bool(
+                stats.get('output_starvation_enabled') and open_now
+                and open_seconds >= max(3600, 2*interval)
+                and runtime_age >= 900
+                and last_delivery is not None and now-last_delivery >= max(3600, 2*interval)
+                and int(stats.get('published_60m') or 0)==0
+                and int(stats.get('jobs_done_60m') or 0)>=min(6, starvation_min_processed)
+                and int(stats.get('ready_buffer_usable', stats.get('ready_publishable', 0)) or 0)==0
+            )
+            if cadence_output_starved:
+                reasons.append('cadence starvation: no delivery for %dm, processed=%d/60m, usable READY=0' % (int((now-last_delivery)//60), int(stats.get('jobs_done_60m') or 0)))
             if output_starved:
                 reasons.append(
                     f"output starvation: published={starvation_published}/{starvation_min_published}, "
@@ -618,7 +632,7 @@ class SupervisorService:
                 reasons.append(f"input starvation: seen={int(channel_runtime.get('last_collect_seen') or 0)}, added={int(channel_runtime.get('last_collect_added') or 0)}, zero-add cycles={input_cycles}")
             result[str(cid)] = {
                 "state": "DEGRADED" if reasons else "HEALTHY", "reasons": reasons,
-                "output_starved": output_starved, "input_starved": input_starved,
+                "output_starved": output_starved, "cadence_output_starved_243": cadence_output_starved, "input_starved": input_starved,
                 "day_output_starved": day_starved, "notices": notices,
                 "cadence_buffer_paused_2387": buffered_for_interval,
                 "ttl_pressure_2387": bool(due >= 50 and oldest_age >= near_ttl),

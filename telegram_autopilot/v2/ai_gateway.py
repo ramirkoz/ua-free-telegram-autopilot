@@ -1263,7 +1263,7 @@ class AIGateway:
                             validation_failures += 1
                             self._note_contract_outcome(purpose, runtime_model, ok=False, error=first_error)
                             signature=_rc111_qa_signature(first_error)
-                            if purpose in {"writer", "final_editor", "rewrite", "complex_rewrite"}:
+                            if purpose in {"writer", "final_editor", "rewrite", "complex_rewrite"} or wire_contract in {"story_brief_24", "story_review_24"}:
                                 from .cost_quality_232 import retry_instruction_2370 as repair_hint
                                 retry_instruction_2370 = repair_hint(first_error)
                             if signature and not support_direct:

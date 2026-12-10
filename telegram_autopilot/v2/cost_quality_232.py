@@ -87,7 +87,15 @@ def civic_guidance_not_live_alert(source: str) -> bool:
 def retry_instruction_2370(error: Exception) -> str:
     """One bounded class-specific correction, no new facts or discarded QA."""
     reason = str(error or '').casefold()
-    if 'editorial_voice_2392' in reason or 'editorial_lost_lead_2392' in reason:
+    if 'brief24_unverified_evidence' in reason:
+        hint = 'Скопіюй кожен evidence дослівно з поля source: неперервний уривок 12–320 символів, бажано короткий. Не перекладай і не перефразовуй докази. Не додавай факти, для яких немає цитати. Поверни весь валідний JSON.'
+    elif 'brief24_field_event_type' in reason or 'brief24_event_type' in reason:
+        hint = 'Для регіонального publish обов’язково поверни event_type точно з наведеного списку та settled як JSON true/false. Не вигадуй типи.'
+    elif 'brief24_field_verdict' in reason or 'review24_' in reason:
+        hint = 'Поверни повний JSON перевірки: verdict, checks з усіма п’ятьма булевими полями, reason_uk та issues. Не підмінюй оцінку теми перевіркою тексту. Для виправлення наведи точний уривок і джерельний доказ.'
+    elif 'unterminated string' in reason or 'expecting value' in reason or 'expecting property name' in reason or 'expecting' in reason and 'delimiter' in reason:
+        hint = 'Поверни один повний компактний JSON без Markdown; короткі докази, без повторення фактів, усі обов’язкові поля. Закрий усі лапки, масиви й об’єкти.'
+    elif 'editorial_voice_2392' in reason or 'editorial_lost_lead_2392' in reason:
         hint = 'Перебудуй початок: найцікавіший підтверджений факт, дія і контраст. Пиши живою українською, прибери канцелярит і другорядні деталі, збережи джерельні факти та результат.'
     elif any(x in reason for x in ('monitoring_event_first_2391','monitoring_followup_context_2391','monitoring_outage_main_facts_2391', 'monitoring_casualty_count_missing_2391')):
         hint = 'Поверни головну подію та всі істотні наслідки. Для знеструмлення збережи окремі підтверджені епізоди, кількість споживачів і час відновлення. Для додаткового відео почни з події; не видавай попередні поранення за нові.'

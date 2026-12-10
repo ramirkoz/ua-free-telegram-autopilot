@@ -139,10 +139,12 @@ def parse_brief(raw, source, *, regional=False):
 
 def select_prompt(channel,article,source):
     instructions='\n'.join((COMMON,lane_policy(lane(channel)),
-        'Визнач тему один раз. Пиши reason_uk до 240 символів. Для publish: головний факт, лише необхідні додаткові факти (supporting_facts 0–5, must_keep 0–8; якщо немає — []). Не дублюй один факт у двох масивах. lead_fact_uk і fact_uk до 300 символів. Кожен факт має evidence — дослівну неперервну цитату 12–320 символів з тіла джерела (не заголовка). Не використовуй меню. Познач невизначеність та намір медіа.',
+        'Визнач тему один раз. Поверни лише один завершений JSON, без Markdown, міркувань чи пояснень поза ним. reason_uk — одне коротке речення. Для publish: головний факт і лише істотні додаткові факти; зазвичай 0–2 supporting_facts та 0–3 must_keep, більше лише за необхідності в межах 5 і 8. Не дублюй факти. Кожне evidence — дослівний неперервний уривок саме поля source, бажано 12–100 символів (дозволено до 320). Скопіюй оригінальні слова, пунктуацію і цифри, не перекладай цитату, не вставляй три крапки чи квадратні дужки. Не використовуй заголовок або меню як доказ. Не втрачай істотні умови та невизначеність.',
         'JSON: decision publish|reject, reason_uk, reject_code (порожній для publish; off_topic|routine_pr|catalog|no_new_fact|thin_source|unsafe|other для reject), lead_fact_uk, lead_evidence, supporting_facts і must_keep (масиви {fact_uk,evidence}), event_signature {actor,action,object,place,date} (actor/action/object обов’язкові, до 150 символів кожне; place/date можуть бути порожні, date YYYY-MM-DD), uncertainty_uk (до 300 символів, може бути порожня), media_intent none|image_ok|video_central. Для reject достатньо перших трьох полів.',
         'Погоджена політика має пріоритет над старими прикладами. Додаткові сумісні обмеження оператора: '+channel.policy.rejection_rules,
         'Додаткові правила відбору: '+channel.policy.selection_rules+'\n'+channel.policy.selector_extra_prompt))
+    if lane(channel)=='science':
+        instructions+='\nДля CTRL+UA: самодостатній конкретний науковий або технологічний факт, механізм, результат дослідження, нова можливість ШІ чи інженерне рішення можуть бути достатнім приводом. Не вимагай сенсації, кількох результатів або обов’язково числового ефекту. Не приймай звичайні огляди товарів, каталоги, непідтверджені висновки або теми поза політикою.'
     if lane(channel)=='regional':
         from .editorial import MONITORING_EVENT_TYPES
         instructions+='\nДля publish: event_type (точно один із: '+', '.join(MONITORING_EVENT_TYPES)+'), settled (JSON true/false, не рядок). Застосуй явні дозволи і заборони каналу; не приймай поточний рух загроз.'
@@ -187,6 +189,11 @@ CHECKS=('lead','grounded','complete','natural_ukrainian','no_padding')
 def parse_review(raw,text):
     obj=json.loads(raw)
     if not isinstance(obj,dict): raise ValueError('REVIEW24_OBJECT')
+    # A legacy key is an alias only; no missing verdict or checks are inferred.
+    if 'decision' in obj:
+        if 'verdict' in obj and obj['verdict']!=obj['decision']:
+            raise ValueError('REVIEW24_CONFLICTING_VERDICT')
+        obj={**obj,'verdict':obj.get('verdict',obj['decision'])}
     v=_str(obj,'verdict',10); reason=_reason(obj); checks=obj.get('checks'); issues=obj.get('issues')
     if not isinstance(checks,dict) or set(checks)!=set(CHECKS) or any(type(x) is not bool for x in checks.values()): raise ValueError('REVIEW24_CHECKS')
     if not isinstance(issues,list) or len(issues)>6: raise ValueError('REVIEW24_ISSUES')
@@ -207,7 +214,7 @@ def parse_review(raw,text):
 
 
 def review_prompt(article,source,brief,text):
-    return _block(COMMON+'\nНезалежно перевір POST, не оцінюй тему знову. lead: головний факт на початку; grounded: кожен факт підтриманий джерелом; complete: збережені істотні умови і must_keep; natural_ukrainian: природна мова; no_padding: немає води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (непорожня причина до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки додай evidence — дослівний уривок SOURCE (12–320 символів), який підтверджує replacement. Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement — точний виправлений текст (до 1000 символів) або порожній рядок для вилучення. Не додавай непідтверджених фактів; для пропущеного факту заміни найближче речення. Для publish усі true і issues=[].',source=source,title=str(field(article,'title')),brief=asdict(brief),post=text)
+    return _block(COMMON+'\nНезалежно перевір POST, не оцінюй тему знову. lead: головний факт на початку; grounded: кожен факт підтриманий джерелом; complete: збережені істотні умови і must_keep; natural_ukrainian: природна мова; no_padding: немає води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (непорожня причина до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки додай evidence — дослівний уривок SOURCE (12–320 символів), який підтверджує replacement. Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement — точний виправлений текст (до 1000 символів) або порожній рядок для вилучення. Не додавай непідтверджених фактів; для пропущеного факту заміни найближче речення. Для publish усі true і issues=[]. Поверни лише завершений JSON, без Markdown чи міркувань поза ним. Назва поля саме verdict, не decision. Для publish форма: {"verdict":"publish","checks":{"lead":true,"grounded":true,"complete":true,"natural_ukrainian":true,"no_padding":true},"reason_uk":"конкретна причина","issues":[]}. Це приклад структури, не рішення; виставляй фактичні перевірки.',source=source,title=str(field(article,'title')),brief=asdict(brief),post=text)
 
 
 def repair_exact(text,issues):
@@ -259,7 +266,7 @@ def write(engine,channel,article,selection,hard):
     if rv is None:
         prompt=review_prompt(article,source,brief,text)
         if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:160] for i in draft_issues[:4]))+'\n'+prompt
-        r=engine.gateway.run(prompt,validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=1536,json_mode=True,timeout_seconds=45)
+        r=engine.gateway.run(prompt,validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
         rv=parse_review(r.text,text); put_receipt(store,aid,'review',review_token,rv)
     else: rv=parse_review(json.dumps(rv,ensure_ascii=False),text)
     if rv['verdict']=='reject': raise ManualReview24('REVIEW_REJECT')
@@ -280,7 +287,7 @@ def write(engine,channel,article,selection,hard):
             repair_token=key(channel,article,'repair_review',review_token,text)
             confirmation=get_receipt(store,aid,'repair_review',repair_token)
             if confirmation is None:
-                r=engine.gateway.run(review_prompt(article,source,brief,text),validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=1536,json_mode=True,timeout_seconds=45)
+                r=engine.gateway.run(review_prompt(article,source,brief,text),validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
                 confirmation=parse_review(r.text,text)
                 put_receipt(store,aid,'repair_review',repair_token,confirmation)
             confirmation=parse_review(json.dumps(confirmation,ensure_ascii=False),text)
