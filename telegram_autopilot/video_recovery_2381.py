@@ -5,7 +5,7 @@ import re
 from urllib.parse import urljoin, urlsplit
 
 # Avoid "video game", "video card", and accidental 'watch' substrings.
-_CENTRAL = re.compile(r"(?iu)\b(?:video(?![ -]+(?:games?|gaming|cards?|calls?)\b)|footage|trailer|teaser|featurette|campaign film|brand film|music video|commercial film|відео(?!ігр|гро|карт)|відеоролик\w*|трейлер\w*|тизер\w*|рекламн\w*\s+ролик\w*)\b")
+_CENTRAL = re.compile(r"(?iu)\b(?:video(?![ -]+(?:games?|gaming|cards?|calls?)\b)|footage|trailer|teaser|featurette|campaign film|brand film|music video|commercial film|stop[ -]motion animation|відео(?!ігр|гро|карт)|відеоролик\w*|трейлер\w*|тизер\w*|рекламн\w*\s+ролик\w*)\b")
 _BODY = re.compile(r"(?iu)\b(?:watch\s+(?:the|this|our)\s+(?:video|trailer|clip)|(?:video|trailer)\s+(?:below|above)|(?:the|this)\s+(?:video|clip|footage)\s+(?:shows|captures|reveals|demonstrates)|footage\s+of\s+(?:the\s+)?(?:incident|event|test|demonstration)\s+(?:shows|captures|reveals)|дивіться\s+відео|на\s+відео\s+(?:видно|показано)|у\s+відеоролику\s+показано)\b")
 
 def central_video_signal(title: str, body: str = "") -> bool:

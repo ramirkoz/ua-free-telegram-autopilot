@@ -82,8 +82,8 @@ def test_writer_reject_does_not_become_ready(monkeypatch):
     store.reject_editorial_article.assert_called_once_with(1,result.reason)
     store.mark_ready.assert_not_called()
 
-def test_language_failure_is_contract_and_bounded_retry():
-    assert _contract_class_failure(ValueError('AI не повернув природний український текст'))
+def test_language_failure_is_not_provider_contract_but_bounded_retry():
+    assert not _contract_class_failure(ValueError('AI не повернув природний український текст'))
     assert _rc111_quality_retry_limit('AI не повернув природний український текст')==1
     assert _rc111_quality_retry_limit('Provider returned an empty assistant response')==1
     assert not _contract_class_failure(ValueError('AI додав число'))

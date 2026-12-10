@@ -323,7 +323,12 @@ def actionable_source_urls(source: str, *, source_name: str = "", excluded_urls=
         form_action = (official_registration_form_url(url)
                        and _explicit_registration_context(text[:300])
                        and not re.search(r"(?iu)реєстраці\w*\s+(?:завершен\w*|закрит\w*)|реєстраці\w*\s+вже\s+заверш", text[:300]))
-        if not (_explicit_registration_context(context) or _source_video_action(url, context) or petition_action or form_action):
+        social_profile_action = bool(
+            re.fullmatch(r"https://(?:www\.)?instagram\.com/[A-Za-z0-9_.]+/?", url, re.I)
+            and re.search(r"(?iu)(?:дізнатися|інформаці\w*|відомост\w*)[^.!?\n]{0,110}(?:майбутн\w*|наступн\w*|анонс\w*)[^.!?\n]{0,70}заход\w*", text[max(0,match.start()-180):match.start()])
+            and re.search(r"(?iu)instagram|сторінц\w*|сторінк\w*", text[match.end():match.end()+75])
+        )
+        if not (_explicit_registration_context(context) or _source_video_action(url, context) or petition_action or form_action or social_profile_action):
             continue
         if url not in result:
             result.append(url)
@@ -340,6 +345,11 @@ _ORPHAN_SOURCE_LABEL_RE = re.compile(
 )
 
 
+def article_actionable_source_urls(article) -> list[str]:
+    source = " ".join((_row_text(article, "source_name"), _row_text(article, "title"), _row_text(article, "raw_text")))
+    return actionable_source_urls(source, source_name=_row_text(article, "source_name"), excluded_urls=article_non_actionable_urls(article))
+
+
 def strip_monitoring_nonform_urls(article, text: str) -> str:
     """Monitoring body links: only verified source-owned forms/registration.
 
@@ -348,8 +358,7 @@ def strip_monitoring_nonform_urls(article, text: str) -> str:
     insert that URL into the text.
     """
     source = _row_text(article, "raw_text")
-    allowed = {_url_identity(url) for url in actionable_source_urls(
-        source, source_name=_row_text(article, "source_name"), excluded_urls=article_non_actionable_urls(article))}
+    allowed = {_url_identity(url) for url in article_actionable_source_urls(article)}
     value = str(text or "")
     # Repair only a URL prefix exactly attested by the original source. This
     # catches an adjacent Ukrainian word concatenated to a valid forms.gle URL.
@@ -450,6 +459,22 @@ def validate_fact_guard(article: Row, output: str) -> FactGuardAssessment:
     if re.search(r"(?iu)(?<!\w)фпв(?!\w)", source):
         source_tokens.add("fpv")
     output_tokens = _protected_latin_tokens(output_text)
+    # A two-letter uppercase acronym can be omitted by the legacy token
+    # scanner in SOURCE but exposed by a Ukrainian hyphenated compound in POST.
+    # Accept only the exact source-owned acronym, not arbitrary two letters.
+    for token in output_tokens - source_tokens:
+        if len(token) == 2 and re.fullmatch(r'[a-z]{2}', token) and re.search(r'(?<![A-Za-z0-9])' + token.upper() + r'(?![A-Za-z0-9])', source):
+            source_tokens.add(token)
+    # Roman numerals are only licensed by a matching source century and an
+    # explicit century context in POST. Never globally whitelist model names.
+    for number, roman in enumerate(('I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI','XXII'), 1):
+        token = roman.lower()
+        if token not in output_tokens - source_tokens:
+            continue
+        matches = list(re.finditer(r'(?<![A-Za-z0-9])'+roman+r'(?![A-Za-z0-9])', output_text))
+        if matches and all(re.match(r'\s+(?:століт\w*|сторіч\w*|ст\.)', output_text[m.end():], re.I) for m in matches):
+            if re.search(r'(?i)(?<!\d)'+str(number)+r'(?:st|nd|rd|th)?[ -]+centur(?:y|ies)\b', source) or re.search(r'(?iu)(?<!\d)'+str(number)+r'(?:-?[гтм]?[оийе])?\s+(?:століт\w*|сторіч\w*|ст\.)', source):
+                source_tokens.add(token)
     invented = sorted(output_tokens - source_tokens)
     if invented:
         raise FactGuardError("AI додав назву/модель, якої немає у джерелі: " + ", ".join(invented[:8]))
@@ -463,7 +488,7 @@ def validate_fact_guard(article: Row, output: str) -> FactGuardAssessment:
     # not satisfy this contract because it forces the reader to hunt for the actual
     # registration/form/payment target in somebody else's post.
     output_urls = {_url_identity(m.group(0)) for m in _URL_RE.finditer(output_text)}
-    missing_action_urls = [url for url in actionable_source_urls(source, source_name=_row_text(article, "source_name"), excluded_urls=article_non_actionable_urls(article)) if _url_identity(url) not in output_urls]
+    missing_action_urls = [url for url in article_actionable_source_urls(article) if _url_identity(url) not in output_urls]
     if missing_action_urls:
         raise FactGuardError(
             "AI прибрав практичне посилання з джерела: " + ", ".join(missing_action_urls[:4])

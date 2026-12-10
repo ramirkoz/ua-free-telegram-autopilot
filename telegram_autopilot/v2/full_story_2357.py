@@ -32,11 +32,11 @@ _CAVEAT = re.compile(r"не\s+(?:довод\w*|означ\w*|гарант\w*|п�
                      r"(?:лише|тільки)\s+(?:патент\w*|гіпотез\w*|припущенн\w*)", re.I)
 
 
-def final_story_loss_2357(draft: str, final: str, hard: int) -> str:
+def final_story_loss_2357(draft: str, final: str, hard: int, *, concise: bool = False) -> str:
     # A genuine factual correction may be shorter; it must not silently replace
     # a complete draft with a fragment. Existing full QA decides draft fallback.
     before, after = len(draft.strip()), len(final.strip())
-    if before >= 500 and after < min(int(before * 0.76), max(80, hard - 60)):
+    if not concise and before >= 500 and after < min(int(before * 0.76), max(80, hard - 60)):
         return "FINAL_STORY_LOSS_2357: істотне скорочення змістовної чернетки"
     if _CAVEAT.search(draft) and not _CAVEAT.search(final) and after < before:
         return "FINAL_STORY_LOSS_2357: втрачено застереження або невизначеність"

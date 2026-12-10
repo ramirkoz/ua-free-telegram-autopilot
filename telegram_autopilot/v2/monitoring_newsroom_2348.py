@@ -17,16 +17,28 @@ _RESULT=re.compile(r"(?iu)\b(?:евакуювал\w*|евакуйован\w*|п�
 _SERVICE=re.compile(r"(?iu)(?:\b(?:телефон\w*|звертайтеся|реєстраці\w*|графік\w*|адрес\w*|прийом\s+заявок|гаряч\w*\s+ліні\w*)\b.{0,120}\b(?:\d{2,}|о\s+\d{1,2}[:.]\d{2})\b|\b(?:вул\.?|вулиц\w*|пров\.?|просп\.?|проспект\w*)\s+[А-ЯІЇЄҐ][^\n,.;]{2,65}(?:\d{1,3}|до\s+\d{1,2}[:.]\d{2}))")
 _PROTOCOL=re.compile(r"(?iu)\b(?:взяв\w*\s+участь|взял\w*\s+участь|долучил\w*\s+до\s+(?:засіданн\w*|зустріч\w*|форум\w*)|відбу\w*\s+(?:зустріч\w*|засіданн\w*|кругл\w*\s+стіл)|провел\w*\s+(?:засіданн\w*|зустріч\w*|кругл\w*\s+стіл))\b")
 _MEETING=re.compile(r"(?iu)\b(?:засіданн\w*|нарад\w*|кругл\w*\s+стол\w*|кругл\w*\s+стіл|форум\w*|зустріч\w*\s+(?:з|із|зі)\s+(?:представник\w*|керівник\w*|партнер\w*))\b")
-_DISCUSS=re.compile(r"(?iu)\b(?:обговорил\w*|дискутувал\w*|ознайомил\w*|поділ\w*\s+досвід\w*|розповіл\w*|висловил\w*|підкреслил\w*\s+важлив\w*|наголосил\w*\s+на\s+важлив\w*)\b")
+_DISCUSS=re.compile(r"(?iu)\b(?:обговорил\w*|розглянул\w*|опрацювал\w*|дискутувал\w*|ознайомил\w*|поділ\w*\s+досвід\w*|розповіл\w*|висловил\w*|підкреслил\w*\s+важлив\w*|наголосил\w*\s+на\s+важлив\w*)\b")
 _ATTACK=re.compile(r"(?iu)\b(?:загинул\w*|загибл\w*|поранен\w*|постраждал\w*|атак\w*|влуч\w*|обстріл\w*|пожеж\w*)\b")
 _CIVIC_SERVICE=re.compile(r"(?iu)\b(?:евакуац\w*|водопостачанн\w*|електропостачанн\w*|відключенн\w*|рух\s+транспорт\w*|розклад\w*|графік\w*|укрит\w*|реєстраці\w*|виплат\w*)\b")
 _AID=re.compile(r"(?iu)\b(?:передал\w*\s+допомог\w*|видал\w*\s+допомог\w*|отримал\w*\s+допомог\w*|підтрима\w*\s+родин\w*)\b")
 _ROBOTIC=re.compile(r"(?iu)^\s*(?:у\s+межах\s+(?:виконанн\w*|реалізаці\w*|проєкт\w*)|з\s+метою\s+(?:покращенн\w*|забезпеченн\w*|реалізаці\w*)|було\s+(?:проведено|здійснено|організовано)|(?:представник\w*|керівник\w*|начальник\w*|фахівц\w*|спеціаліст\w*)\b[^.!?\n]{0,140}\b(?:взял\w*\s+участь|долучил\w*|обговорил\w*))")
 
+def _agenda_only_242(text):
+    if not re.search(r"(?iu)\bзасіданн\w*\s+(?:виконавч\w*\s+комітет\w*|виконком\w*)",text):return False
+    if not re.search(r"(?iu)\b(?:розглянул\w*|опрацювал\w*|обговорил\w*)\s+(?:питання|плани)",text):return False
+    # Any actual resolution, implementation, invitation or concrete operational
+    # details defer to the normal editorial path; never infer no outcome broadly.
+    return not bool(re.search(r"(?iu)\b(?:ухвал\w*|затверд\w*|вирішил\w*|вирішено|прийнято|прийнял\w*|погодил\w*|погоджено|виділено|виділил\w*|спрямовано|призначено|встановлено|встановил\w*|вступає\s+в\s+силу|набуде\s+чинності|запрош\w*|відбудеться|з\s+\d{1,2}[:.]\d{2}|\d+\s*(?:грн|млн|тис\.|відсотк\w*))\b",text))
+
+
 def source_non_news_reason_2348(article: Any)->str:
     """Narrow source-only gate; protect real outcomes, numbers and services."""
     original=(_v(article,"title")+"\n"+_v(article,"raw_text")[:10000]).strip()
-    if len(original)<50 or _RESULT.search(original) or _SERVICE.search(original):return ""
+    if len(original)<50 or _RESULT.search(original) or _SERVICE.search(original):
+        # Agenda topics such as "сімей загиблих" and "знищене майно" are
+        # not outcomes of the meeting. Only veto the explicit agenda format.
+        if _agenda_only_242(original):return "MONITORING_PROTOCOL_MEETING_NO_RESULT_2348"
+        return ""
     if _GREETING.search(original) and _HOLIDAY.search(original):return "MONITORING_CEREMONIAL_GREETING_NO_EVENT_2348"
     if _PROTOCOL.search(original) and _MEETING.search(original) and _DISCUSS.search(original):return "MONITORING_PROTOCOL_MEETING_NO_RESULT_2348"
     return ""

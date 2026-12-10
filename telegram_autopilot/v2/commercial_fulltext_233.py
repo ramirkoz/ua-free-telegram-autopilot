@@ -21,9 +21,9 @@ def _title_agrees(a: str, b: str) -> bool:
     return bool(len(left & right) >= 2 or (len(left) == 1 and left == right))
 
 
-def enrich_exact_commercial_article_233(item: Any, source_url: str, *, fetcher: Callable = fetch_url) -> tuple[Any,str]:
+def enrich_exact_commercial_article_233(item: Any, source_url: str, *, fetcher: Callable = fetch_url, force: bool = False) -> tuple[Any,str]:
     """No mutation unless publisher page identity and adequate text verified."""
-    if len(facts(str(item.raw_text or ''))) >= 2:
+    if not force and len(facts(str(item.raw_text or ''))) >= 2:
         return item, 'already_sufficient'
     url = str(item.url or '').strip()
     try:

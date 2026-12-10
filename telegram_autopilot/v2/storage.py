@@ -414,6 +414,15 @@ CREATE TABLE IF NOT EXISTS ai_writer_checkpoint_2362 (
 CREATE TABLE IF NOT EXISTS ai_reader_receipts_2360 (
  article_id INTEGER PRIMARY KEY, digest TEXT NOT NULL, reason TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS editorial_pipeline_24 (
+ channel_id INTEGER PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+ mode TEXT NOT NULL CHECK(mode IN ('off','on'))
+);
+CREATE TABLE IF NOT EXISTS editorial_receipts_24 (
+ article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+ stage TEXT NOT NULL,digest TEXT NOT NULL,payload_json TEXT NOT NULL,
+ PRIMARY KEY(article_id,stage,digest)
+);
 CREATE TABLE IF NOT EXISTS editorial_actions(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
@@ -1422,6 +1431,7 @@ class V2Store:
             row=con.execute("SELECT * FROM channels WHERE id=?",(int(channel_id),)).fetchone()
             if not row: return None
             p=con.execute("SELECT * FROM channel_policies WHERE channel_id=?",(int(channel_id),)).fetchone()
+            pipeline=con.execute("SELECT mode FROM editorial_pipeline_24 WHERE channel_id=?",(int(channel_id),)).fetchone()
         policy=ChannelPolicy(
             channel_id=int(row["id"]),enabled=_bool(_row_get(p,"enabled",1),True),purpose=str(_row_get(p,"purpose","") or ""),audience=str(_row_get(p,"audience","") or ""),
             selection_rules=str(_row_get(p,"selection_rules","") or ""),rejection_rules=str(_row_get(p,"rejection_rules","") or ""),writing_rules=str(_row_get(p,"writing_rules","") or ""),
@@ -1475,7 +1485,7 @@ class V2Store:
             input_starvation_cycles=max(1,int(_row_get(row,"input_starvation_cycles",3) or 3)),
             language_mode=str(row["language_mode"] or "ukru_to_uk"),media_enrichment_mode=str(row["media_enrichment_mode"] or "auto"),
             media_first_allowed=_bool(row["media_first_allowed"],True),media_min_text_chars=int(row["media_min_text_chars"] or 500),
-            facebook_page_ids=facebook_page_ids,policy=policy,
+            facebook_page_ids=facebook_page_ids,policy=policy,pipeline_v3=str(pipeline[0]) if pipeline else "off",
         )
 
     def save_channel(self, cfg: ChannelConfig) -> None:
@@ -1732,7 +1742,7 @@ class V2Store:
                        {channel_clause}
                        AND article_id IN (
                            SELECT id FROM articles
-                            WHERE decision<>'PENDING' OR stage IN ('READY','PUBLISHED','ARCHIVED','DEDUPED')
+                            WHERE decision<>'PENDING' OR stage IN ('READY','PUBLISHED','ARCHIVED')
                        )""",
                 (stamp,*args),
             )
@@ -2309,9 +2319,15 @@ class V2Store:
                             publish_end=str(settings["publish_end"] or "20:00"),
                             max_age_hours=int(settings["max_age_hours"] or 24),
                         )
-                        freshness_mode=bool(estimate["overloaded"])
-                        severe_ctrl_pressure = (int(channel_id) in (1, 2) and freshness_mode and
-                            pending > 2 * int(estimate["publish_slots_before_ttl_estimate"]))
+                        # 2.3.88: both editorial queues get younger tiers once the pending selection
+                        # workload exceeds one TTL-window of available slots; these are
+                        # candidates, not posts. No queue deletion or cadence override.
+                        editorial_pressure = (int(channel_id) in (1, 2) and
+                            int(settings["min_publish_interval_minutes"] or 0) >= 10 and
+                            pending > max(12, int(estimate["publish_slots_before_ttl_estimate"])))
+                        freshness_mode=bool(estimate["overloaded"] or editorial_pressure)
+                        severe_ctrl_pressure = (editorial_pressure or (int(channel_id) in (1, 2) and freshness_mode and
+                            pending > 2 * int(estimate["publish_slots_before_ttl_estimate"])))
                 # julianday() handles ISO timestamps with offsets. Invalid
                 # legacy RFC-style dates are normalized during TTL maintenance;
                 # while pending, fall back to a parseable discovery time rather
@@ -2360,16 +2376,22 @@ class V2Store:
                     # Advisory priority only, not a publication entitlement.
                     regional_priority = "CASE WHEN c.channel_mode='monitoring' AND (a.title LIKE '%графік%відключен%' OR a.title LIKE '%Графік%відключен%' OR a.title LIKE '%наслідки%обстріл%' OR a.title LIKE '%Наслідки%атак%' OR a.title LIKE '%змінено%маршрут%' OR a.title LIKE '%змінено%рух%') THEN 0 ELSE 1 END"
                     ordering = regional_priority + " ASC," + ordering
-                row=con.execute(
-                    """SELECT j.* FROM jobs j JOIN articles a ON a.id=j.article_id
+                rank24 = bool(channel_id is not None and freshness_mode and con.execute(
+                    "SELECT 1 FROM editorial_pipeline_24 p JOIN channels c ON c.id=p.channel_id WHERE p.channel_id=? AND p.mode='on' AND c.channel_mode='editorial'",(int(channel_id),)).fetchone())
+                rows=con.execute(
+                    """SELECT j.*, a.title AS rank_title, substr(a.raw_text,1,1600) AS rank_body FROM jobs j JOIN articles a ON a.id=j.article_id
                        JOIN channels c ON c.id=j.channel_id
                        JOIN sources s ON s.id=a.source_id AND s.enabled=1
                        WHERE j.state IN ('QUEUED','WAITING')
                          AND datetime(j.available_at)<=datetime('now')
                          AND a.decision='PENDING'"""
-                    +channel_sql+" ORDER BY "+ordering+" LIMIT 1",
+                    +channel_sql+" ORDER BY "+ordering+(" LIMIT 20" if rank24 else " LIMIT 1"),
                     tuple(args),
-                ).fetchone()
+                ).fetchall()
+                if rank24 and rows:
+                    from .editorial_rank_24 import rank_batch
+                    rows=rank_batch(rows)
+                row=rows[0] if rows else None
                 if row is None:
                     con.commit()
                     return None

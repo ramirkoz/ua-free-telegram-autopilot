@@ -87,7 +87,13 @@ def civic_guidance_not_live_alert(source: str) -> bool:
 def retry_instruction_2370(error: Exception) -> str:
     """One bounded class-specific correction, no new facts or discarded QA."""
     reason = str(error or '').casefold()
-    if 'science_reader_acronym' in reason:
+    if 'editorial_voice_2392' in reason or 'editorial_lost_lead_2392' in reason:
+        hint = 'Перебудуй початок: найцікавіший підтверджений факт, дія і контраст. Пиши живою українською, прибери канцелярит і другорядні деталі, збережи джерельні факти та результат.'
+    elif any(x in reason for x in ('monitoring_event_first_2391','monitoring_followup_context_2391','monitoring_outage_main_facts_2391', 'monitoring_casualty_count_missing_2391')):
+        hint = 'Поверни головну подію та всі істотні наслідки. Для знеструмлення збережи окремі підтверджені епізоди, кількість споживачів і час відновлення. Для додаткового відео почни з події; не видавай попередні поранення за нові.'
+    elif 'creative_headline_price_missing_2388' in reason:
+        hint = 'Віднови точну підтверджену ціну та валюту з основного SOURCE, збережи масштаб (мільйон/мільярд). Не округлюй за заголовком і не бери ціну з рекомендацій інших товарів.'
+    elif 'science_reader_acronym' in reason:
         hint = 'Поясни конкретне незнайоме скорочення на першій згадці короткою українською фразою в дужках, лише за SOURCE. Якщо необов’язкове, прибери його без зміни фактів. Не вигадуй розшифрування.'
     elif 'incident_resolution_missing_2381' in reason:
         hint = 'Збережи фактичне завершення цієї події за SOURCE: реакцію поліції, наслідок для учасників або статус розслідування. Не домислюй арештів чи травм. Не повторюй зав’язку замість результату.'

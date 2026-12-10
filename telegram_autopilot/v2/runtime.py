@@ -12,6 +12,7 @@ from .editorial_media_preflight_237 import MediaPreflightPending
 from .dedupe import DedupeEngine
 from .domain import BlockedBy, Decision, Stage, ChannelMode
 from .editorial import EditorialEngine
+from .editorial_pipeline_24 import ManualReview24, enabled as pipeline24_enabled
 from .ingest import IngestService
 from .loghub import event
 from .media_pipeline import processing_media_gate
@@ -63,6 +64,8 @@ class ChannelRuntimeState:
 def _rc111_quality_retry_limit(detail: str) -> int:
     """Maximum completed QUALITY retries after the initial processing attempt."""
     low=str(detail or "").casefold()
+    if any(x in low for x in ("editorial_voice_2392", "editorial_lost_lead_2392", "creative_headline_price_missing_2388", "metric_conversion_2390", "editorial_one_of_a_kind_2390", "monitoring_event_first_2391", "monitoring_followup_context_2391", "monitoring_outage_main_facts_2391", "monitoring_casualty_count_missing_2391")):
+        return 1
     if "ai додав назву/модель" in low or "editorial_placeholder_leak_2380" in low or "ai додав число" in low or "не повернув json" in low or "пошкоджений json" in low:
         return 1
     if "не повернув природний український текст" in low or "empty assistant response" in low or "reasoning but no final content" in low:
@@ -180,18 +183,27 @@ class RuntimeEngine:
         if live:
             event("app", "V2 runtime start ignored; already running", level=logging.WARNING)
             return
+        from .editorial_pipeline_24 import activate_configured_channels
+        activated = activate_configured_channels(self.store)
+        event("editorial", "2.4 configured editorial profiles enabled", activated=activated)
         self.store.recover_stale_leases()
         self.stop_event.clear()
         self.started_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
         # 2.3.67: a fresh start never admits the gap since the previous poll.
         self.restart_checkpoints_260 = {}
         with self.store.connect() as con:
+            prior = con.execute("SELECT value FROM meta WHERE key='runtime_source_freshness_started_at'").fetchone()
+            previous_started_at = str(prior[0]) if prior else ""
             con.execute("INSERT INTO meta(key,value) VALUES('runtime_source_restart_checkpoints_260','{}') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
             con.execute("INSERT INTO meta(key,value) VALUES('runtime_source_freshness_started_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (self.started_at,))
         from .start_fence_2367 import retire_prestart_unattempted_2367
         retired = retire_prestart_unattempted_2367(self.store, self.started_at)
         from .creative_restart_2385 import recover_creative_2385
         recovered = recover_creative_2385(self.store, self.started_at)
+        from .retry_recovery_242 import recover
+        recovered_retries = recover(self.store, previous_started_at, self.started_at)
+        if recovered_retries:
+            event("worker", "2.4.2 confirmed retry jobs restored", channels=recovered_retries)
         event("ingest", "strict runtime start fence 2367", retired=retired, restart_gap_admission=False, creative_rolling_recovered_2385=recovered)
         # UI must never repeat Nov-9 NETWORK_DOWN as a verified Nov-11 result.
         # No API calls or paid tokens are spent by this presentation repair.
@@ -566,6 +578,10 @@ class RuntimeEngine:
                 discovered_at=str(article["discovered_at"] or ""),
                 rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
             )
+            if stale_reason == "SOURCE_PREDATES_RUNTIME_START" and channel_for_freshness is not None:
+                from .retry_recovery_242 import allowed
+                if allowed(self.store, channel_for_freshness, article, self.started_at):
+                    stale_reason = ""
             if stale_reason:
                 self.store.reject_editorial_article(article_id, "SOURCE_FRESHNESS:" + stale_reason)
                 state.processed += 1
@@ -662,6 +678,14 @@ class RuntimeEngine:
             self._job_activity(state, "completed")
             event("worker", "job complete", channel_id=channel_id, article_id=article_id, job_id=job_id, decision=str(outcome.decision))
             return True
+        except ManualReview24 as exc:
+            self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
+                error_code="MANUAL_REVIEW_24", detail=str(exc))
+            self.store.finish_job(job_id)
+            self._job_activity(state, "completed")
+            event("worker", "editorial manual review 24", channel_id=channel_id,
+                  article_id=article_id, code=str(exc))
+            return True
         except MediaPreflightPending as exc:
             # This is not an AI/text failure.  Source media can reappear on a
             # later publisher page refresh; no costly writer has been called.
@@ -677,6 +701,12 @@ class RuntimeEngine:
             # 2.3.42: a full local provider-capacity queue is not article QA.
             # Never burn QUALITY retries or reject an article without an AI call.
             from .ai_gateway import ArticleBudgetExhausted
+            if isinstance(exc, ArticleBudgetExhausted) and pipeline24_enabled(channel):
+                self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
+                    error_code="MANUAL_REVIEW_24", detail="Article budget exhausted; preserved receipts")
+                self.store.finish_job(job_id)
+                self._job_activity(state, "completed")
+                return True
             if isinstance(exc, ArticleBudgetExhausted) or str(exc).startswith("TARGETED_REPAIR_QA:"):
                 outcome = self.store.exhaust_quality_job(job_id, detail=str(exc))
                 self._job_activity(state, "completed")

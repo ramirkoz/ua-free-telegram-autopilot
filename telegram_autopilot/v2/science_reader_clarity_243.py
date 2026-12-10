@@ -60,7 +60,11 @@ def science_plain_language_issue(text: str) -> str:
         if acronym in _FAMILIAR or acronym in explained:
             continue
         explanation = body[match.end():match.end() + 140]
-        if not _SIMPLE_EXPLANATION.search(explanation):
+        # Reader understands the role when a real Ukrainian description is
+        # immediately before the acronym, not only in parentheses afterwards.
+        preceding = body[max(0,match.start()-95):match.start()]
+        before = bool(re.search(r"(?iu)\b(?:веб[ -]?сервер\w*|серверн\w*\s+програм\w*|систем\w*\s+керування\s+веб[ -]?сайт\w*|протокол\w*\s+передавання\s+даних)\s+(?:Microsoft\s+)?(?:\(\s*)?$", preceding))
+        if not before and not _SIMPLE_EXPLANATION.search(explanation):
             return (
                 "SCIENCE_READER_ACRONYM: невідоме скорочення " + acronym +
                 " без пояснення зрозумілою мовою. Поясни його функцію "

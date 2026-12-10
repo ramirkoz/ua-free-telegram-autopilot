@@ -48,7 +48,6 @@ _CONTRACT_FAILURE_MARKERS = (
     "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
-    "не повернув природний український текст", "ai повторив службову інструкцію промпту",
 )
 
 
@@ -301,6 +300,10 @@ def _failure_meta(exc: Exception) -> tuple[ProviderState, int, str]:
 def _rc111_qa_signature(error: Exception) -> str:
     """Collapse deterministic QA messages into stable failure classes."""
     low=str(error or "").casefold()
+    if "reader_2390_contradictory_approval" in low:
+        return "reader_contradictory_approval"
+    if "metric_conversion_2390" in low:
+        return "metric_conversion"
     if "science_reader_acronym" in low:
         return "unexplained_acronym"
     if "понад жорсткий ліміт" in low or "надто довго" in low:
@@ -936,6 +939,8 @@ class AIGateway:
         timeout_seconds: int = 25,
         allowed_providers: Iterable[str] | None = None,
         purpose: str = "content",
+        json_mode: bool | None = None,
+        wire_contract: str = "",
     ) -> AIResult:
         # Test/runtime subclasses may bypass __init__; retain a fresh
         # per-gateway circuit without changing operator state or provider config.
@@ -956,7 +961,8 @@ class AIGateway:
         busy_routes = 0
         # Small editorial gates are JSON tasks. Long writer/final-edit calls remain
         # plain text so no provider-specific JSON mode can corrupt the article body.
-        json_mode = validator is not None and int(max_output_tokens) <= 260
+        if json_mode is None:
+            json_mode = validator is not None and int(max_output_tokens) <= 260
 
         mode = self._ai_mode(cfg)
         free_slots = [
@@ -974,7 +980,7 @@ class AIGateway:
         # including writer/rewrite/final editor, even on outage or budget block.
         # Codex/free settings cannot silently authorize non-OpenRouter copy.
         editorial_cost_guard = str(purpose or "").casefold() in PAID_EDITORIAL_PURPOSES
-        direct = support_slots(free_slots, purpose, validator, text_prompt, max_output_tokens)
+        direct = support_slots(free_slots, purpose, validator, text_prompt, max_output_tokens, wire_contract=wire_contract) if wire_contract else support_slots(free_slots, purpose, validator, text_prompt, max_output_tokens)
         direct = self._order_by_contract_success(direct, purpose)
         ordered_paid = self._order_by_contract_success(openrouter_slots, purpose)
         auto_copy = editorial_cost_guard and not getattr(cfg, "openrouter_models", None)
@@ -987,9 +993,12 @@ class AIGateway:
                 prices = {}
             ordered_paid = [slot for slot in ordered_paid
                             if automatic_model_approved(slot.model, purpose) and slot.model in prices]
-            if purpose != "reader_gate" and str(getattr(cfg, "openrouter_strategy", "balanced")).casefold() != "quality":
-                ordered_paid.sort(key=lambda slot: (self._contract_unreliable(purpose, slot.model),
-                    slot.model.casefold().endswith("-pro"),
+            if purpose != "reader_gate":
+                # A content QA rejection is not a reason to escalate the next article.
+                # Explicitly configured models retain their order. Automatic pro is
+                # a fallback after ordinary routes, subject to the existing caps.
+                ordered_paid.sort(key=lambda slot: (slot.model.casefold().endswith("-pro"),
+                    self._contract_unreliable(purpose, slot.model),
                     estimated_request_usd(prices[slot.model], len(text_prompt), max_output_tokens)))
         if purpose in {"editorial_selector", "monitoring_selector"} and not getattr(cfg, "openrouter_models", None):
             # LIVE 2.3.69: Solar Mini returned valid selector decisions; prefer
@@ -1135,6 +1144,12 @@ class AIGateway:
                 event("ai", "direct support request admitted 2364", provider=provider, model=slot.model,
                       purpose=purpose, channel_id=current_ai_article()[0], article_id=current_ai_article()[1])
             attempted.append(f"{provider}:{slot.model}")
+            from .editorial_core_24 import attempt_shape
+            trace = attempt_shape(text_prompt + retry_instruction_2370)
+            trace.update(channel_id=current_ai_article()[0], article_id=current_ai_article()[1],
+                         purpose=str(purpose), attempt=len(attempted), provider=provider, model=slot.model,
+                         outcome="unknown", cause="", input_tokens=0, output_tokens=0,
+                         total_tokens=0, actual_openrouter_usd=None)
             started = time.monotonic()
             queue_wait = started - queued_at
             if queue_wait >= 0.5:
@@ -1154,6 +1169,9 @@ class AIGateway:
                         **({"exact_model": True, "single_request": True} if support_direct or provider == "openrouter" else {}),
                     )
                     actual_cost = self._consume_last_actual_cost()
+                    trace.update(model=runtime_model, input_tokens=int(input_tokens or 0),
+                                 output_tokens=int(output_tokens or 0), total_tokens=int(total_tokens or 0),
+                                 actual_openrouter_usd=actual_cost, outcome="received")
                     if provider == "openrouter" and editorial_cost_guard:
                         paid_spend_232 += max(0.0, float(actual_cost or 0.0))
                     transport_attempts += 1
@@ -1172,9 +1190,10 @@ class AIGateway:
                 if validator is not None:
                     try:
                         if support_direct:
-                            validate_support_response(output, purpose)
+                            validate_support_response(output, purpose, wire_contract=wire_contract) if wire_contract else validate_support_response(output, purpose)
                         validator(output)
                     except Exception as first_error:
+                        trace.update(outcome="qa_rejected", cause=type(first_error).__name__)
                         if purpose == "final_editor" and "REJECT_READER_2360" in str(first_error):
                             # An explicit reader veto is terminal, not a reason to
                             # seek a more permissive model or fall back to the draft.
@@ -1314,12 +1333,17 @@ class AIGateway:
                         if len(self._selector_cache_2363) >= 256:
                             self._selector_cache_2363.pop(next(iter(self._selector_cache_2363)), None)
                         self._selector_cache_2363[cache_key] = (time.monotonic(), result)
+                trace.update(outcome="accepted", cause="")
                 return result
             except Exception as exc:
+                prior_outcome = trace["outcome"]
+                trace.update(outcome="route_failed", cause=type(exc).__name__)
                 # A returned usage receipt is charge evidence even without final content.
                 reported = getattr(exc, "reported_usage", None)
                 if provider == "openrouter" and reported is not None:
                     failed_model, inp, out, total, cost = reported
+                    trace.update(model=failed_model, input_tokens=int(inp or 0), output_tokens=int(out or 0),
+                                 total_tokens=int(total or 0), actual_openrouter_usd=cost)
                     self.store.record_ai_usage(provider=provider, model=failed_model,
                         purpose=str(purpose or "content"), input_tokens=inp, output_tokens=out,
                         total_tokens=total, estimated_openrouter_usd=_openrouter_reference_cost(failed_model, inp, out),
@@ -1330,6 +1354,16 @@ class AIGateway:
                     event("ai", "failed completion usage recorded 2370", provider=provider, model=failed_model,
                           purpose=purpose, article_id=current_ai_article()[1], actual_openrouter_usd=cost,
                           failure_kind_2381=completion_failure_kind(exc))
+                # Keep absolute attempts and invoice accounting. A transport or
+                # empty completion does not consume a *content* revision slot.
+                if (provider == "openrouter" and editorial_cost_guard
+                        and isinstance(exc, ProviderAPIError)
+                        and (prior_outcome == "unknown" or (prior_outcome == "received" and not output))):
+                    from .ai_cost_2360 import release_failed_editorial_attempt
+                    try:
+                        release_failed_editorial_attempt(self.store, current_ai_article()[1])
+                    except Exception as refund_error:
+                        event("ai", "editorial attempt refund unavailable", cause=type(refund_error).__name__)
                 # lock is already released by the inner finally for call failures.
                 failures.append(f"{slot.label}: {exc}")
                 self._note_contract_outcome(purpose, slot.model, ok=False, error=exc)
@@ -1352,6 +1386,10 @@ class AIGateway:
                 event("ai", "route failed", provider=provider, model=slot.model, state=str(state), purpose=str(purpose or "content"), detail=str(exc)[:600],
                       article_id=current_ai_article()[1], failure_kind_2381=completion_failure_kind(exc))
                 continue
+            finally:
+                # Separate audit event; do not charge or duplicate usage rows.
+                # No source, prompt body, exception text, token or credentials.
+                event("ai", "editorial attempt trace 24", **trace)
 
         for provider in configured:
             self._refresh_provider_summary(provider, cfg)

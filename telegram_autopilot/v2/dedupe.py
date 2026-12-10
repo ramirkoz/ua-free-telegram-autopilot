@@ -224,6 +224,9 @@ class DedupeEngine:
             # Never let an already-known duplicate bridge unrelated stories.
             if str(candidate["decision"])==str(Decision.DUPLICATE):
                 continue
+            if channel is not None and getattr(channel,"pipeline_v3","off")=="on":
+                from .editorial_core_24 import eligible_duplicate_winner
+                if not eligible_duplicate_winner(candidate): continue
             same,reason=_same_event(current,candidate)
             if not same:
                 continue

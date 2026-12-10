@@ -45,16 +45,16 @@ class Tests(unittest.TestCase):
   a,draft=control('1494');c=C[2];hook='Працівники з нарцисичними рисами зближуються з начальником.'
   a['status_detail']='VIRALITY_2369_PASS: research'+selection_marker(c,a,hook)
   self.assertEqual(selected_hook(c,a),hook);self.assertFalse(selected_hook(c,a|{'raw_text':'Other source.'}));self.assertFalse(selected_hook(C[1],a))
-  g=Mock();obj={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded']};obj['reason']='Гачок передано.';obj['interesting']=False
+  g=Mock();obj={k:True for k in ['clear','coherent','natural_ukrainian','complete','grounded','lead','concise']};obj['reason']='Гачок передано.';obj['interesting']=False
   def run(prompt,**kw):
    self.assertIn(hook,prompt);self.assertIn('Не переоцінюй',prompt);raw=json.dumps(obj);kw['validator'](raw);return NS(text=raw)
   g.run.side_effect=run;self.assertEqual(review(g,c,a,draft)[0],())
   obj['grounded']=False;self.assertIn('grounded',review(g,c,a,draft)[0]);obj['grounded']=True;obj['complete']=False;self.assertIn('complete',review(g,c,a,draft)[0])
  def test_prompt_policy_evidence_exact(self):
   a,draft=control('1494');c=C[2];p=copy_prompt(c,source_name='Control',title=a['title'],source=a['raw_text'],minimum=740,maximum=850,hard=900,angle='ANGLE-CONTROL',draft=draft,repair_focus='KNOWN DEFECT',policy_context=('OPERATOR POLICY',),evidence=('EXACT EVIDENCE',))
-  for marker in ['SOURCE:\n'+a['raw_text'],'DRAFT:\n'+draft,'740–850','900','EXACT EVIDENCE','OPERATOR POLICY','KNOWN DEFECT','двох завершених','ціну']:
+  for marker in [a['raw_text'],draft,'<<<END SOURCE','<<<END DRAFT','SOURCE NAME: Control','900','EXACT EVIDENCE','OPERATOR POLICY','KNOWN DEFECT','ANGLE-CONTROL','не добирай обсяг','ціну']:
    self.assertIn(marker,p)
-  self.assertIn('Geometry Clock',guidance(c));self.assertIn('консерви',guidance(c));self.assertEqual(guidance(C[3]),'')
+  self.assertIn('оригінальний дизайн',guidance(c));self.assertIn('каталоги',guidance(c));self.assertEqual(guidance(C[3]),'')
  def test_catalog_eligible_ordinary_before_pro(self):
   def m(id,quality=4,ctx=30000,p=.000001):return OpenRouterModel(id,id,p,p,ctx,quality,False)
   rows=[m('openai/gpt-6-luna-pro'),m('openai/gpt-6-luna'),m('cheap-low-quality',2),m('x-ai/grok-4.20')]

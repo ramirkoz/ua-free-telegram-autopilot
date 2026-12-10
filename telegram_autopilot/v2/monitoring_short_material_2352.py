@@ -29,7 +29,7 @@ def _content_text(text: str) -> str:
 
 
 def regional_dispatch_2367(channel: Any) -> bool:
-    return (int(getattr(channel, "id", 0) or 0) == REGIONAL_CHANNEL_ID
+    return ((int(getattr(channel, "id", 0) or 0) == REGIONAL_CHANNEL_ID or getattr(channel,"pipeline_v3","off")=="on")
             and str(getattr(getattr(channel, "mode", None), "value", getattr(channel, "mode", ""))).casefold() == "monitoring")
 
 def regional_publication_floor_2355(channel: Any) -> int:

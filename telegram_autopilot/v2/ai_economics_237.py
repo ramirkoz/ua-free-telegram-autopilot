@@ -230,6 +230,30 @@ def runtime_economics_snapshot(store: Any, started_at: str, *, now: datetime | N
             prepared_before += int(ready < start)
         except (ValueError, TypeError):
             row['preparation_window'] = 'unknown'
+    # Distinguish delivery-window spend from the cost of preparing inherited READY.
+    # Include all committed ids (not only the capped recent-post list). Historical
+    # charges can be absent after retention; never treat missing history as an invoice.
+    preparation = {k: {'posts':0,'runtime_openrouter_usd':0.0,'before_runtime_recorded_usd':0.0} for k in ('before_runtime','ready_during_runtime','unknown')}
+    ready_by_id = {}; old_cost = {}
+    with store.connect() as con:
+        ordered = sorted(ids)
+        for i in range(0,len(ordered),500):
+            batch = ordered[i:i+500]; marks=','.join('?' for _ in batch)
+            for r in con.execute(f'SELECT id,ready_at FROM articles WHERE id IN ({marks})',batch):
+                ready_by_id[int(r['id'])]=r['ready_at']
+            for r in con.execute(f"SELECT article_id,COALESCE(SUM(actual_openrouter_usd),0) AS usd FROM ai_usage_events WHERE provider='openrouter' AND julianday(created_at)<julianday(?) AND article_id IN ({marks}) GROUP BY article_id", (start.isoformat(),*batch)):
+                old_cost[int(r['article_id'])]=float(r['usd'])
+    runtime_cost={int(r['article_id'] or 0):float(r['usd']) for r in article_usage}
+    for aid in ids:
+        try:
+            t=datetime.fromisoformat(str(ready_by_id.get(aid) or '').replace('Z','+00:00'))
+            key='unknown' if t.tzinfo is None else ('before_runtime' if t<start else 'ready_during_runtime')
+        except (ValueError,TypeError): key='unknown'
+        bucket=preparation[key];bucket['posts']+=1;bucket['runtime_openrouter_usd']+=runtime_cost.get(aid,0.0);bucket['before_runtime_recorded_usd']+=old_cost.get(aid,0.0)
+    for bucket in preparation.values():
+        for key in ('runtime_openrouter_usd','before_runtime_recorded_usd'):bucket[key]=round(bucket[key],6)
+    for post in post_rows:
+        aid=int(post['article_id']);post['runtime_openrouter_usd']=round(runtime_cost.get(aid,0.0),6);post['before_runtime_recorded_usd']=round(old_cost.get(aid,0.0),6)
     usage = [dict(r) for r in rows]
     cost = sum(float(r['actual_openrouter_usd']) for r in usage if r['provider']=='openrouter')
     from .support_routes_2364 import SUPPORT_PURPOSES
@@ -248,6 +272,7 @@ def runtime_economics_snapshot(store: Any, started_at: str, *, now: datetime | N
             'usd_per_committed_post':round(cost/len(ids),6) if ids else None,
             'committed_by_channel':dict(channels),'by_model_purpose':usage,
             'recent_committed_posts':post_rows, 'recent_posts_limit':100,
+            'preparation_cost_2390':{**preparation,'note':'Recorded article charges by preparation window, including retained historical charges; not complete lifetime cost or invoice.'},
             'recent_posts_prepared_before_runtime':prepared_before,
             'rejected_article_cost_current_decision_usd':round(float(rejected_spend['usd']),6),
             'rejected_article_count_with_recorded_calls':int(rejected_spend['articles']),

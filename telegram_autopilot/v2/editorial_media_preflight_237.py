@@ -30,7 +30,7 @@ def ensure_media_for_editorial_writer(store: Any, channel: Any, article: Any) ->
     if not bundle.count:
         event('media','2.3.27 editorial media preflight deferred before paid writer',
               channel_id=int(channel.id),article_id=int(article['id']),
-              outcome=outcome, paid_writer_skipped=True,
+              outcome=outcome, drop_reasons=dict(getattr(bundle,"drop_reasons",()) or ()), video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0), paid_writer_skipped=True,
               no_media_policy_bypass=True)
         raise MediaPreflightPending(f'MEDIA_PREWRITE: {outcome}')
     event('media','2.3.27 editorial media validated before writer',
