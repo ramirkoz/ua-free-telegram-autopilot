@@ -594,6 +594,8 @@ class SupervisorService:
                 and int(stats.get('jobs_done_60m') or 0)>=min(6, starvation_min_processed)
                 and int(stats.get('ready_buffer_usable', stats.get('ready_publishable', 0)) or 0)==0
             )
+            if cadence_output_starved and not due and not ready:
+                reasons.append('no eligible queued work or READY; inspect source collection and rejection distribution (no forced release)')
             if cadence_output_starved:
                 reasons.append('cadence starvation: no delivery for %dm, processed=%d/60m, usable READY=0' % (int((now-last_delivery)//60), int(stats.get('jobs_done_60m') or 0)))
             if output_starved:
@@ -775,9 +777,11 @@ class SupervisorService:
         items=[]; classes: dict[str,int]={}
         with self.store.connect() as con:
             rows=con.execute(
-                """SELECT id,channel_id,last_error_code,last_error_detail,next_retry_at,article_layout_json
-                     FROM articles WHERE stage='READY' AND decision='PUBLISH' AND blocked_by='MEDIA'
-                     ORDER BY datetime(CASE WHEN ready_at<>'' THEN ready_at ELSE discovered_at END) ASC LIMIT 100"""
+                """SELECT a.id,a.channel_id,a.stage,a.decision,a.last_error_code,a.last_error_detail,a.next_retry_at,a.article_layout_json
+                     FROM articles a WHERE a.blocked_by='MEDIA' AND (
+                        (a.stage='READY' AND a.decision='PUBLISH') OR EXISTS (
+                          SELECT 1 FROM jobs j WHERE j.article_id=a.id AND j.state IN ('QUEUED','WAITING','LEASED')))
+                     ORDER BY datetime(CASE WHEN a.ready_at<>'' THEN a.ready_at ELSE a.discovered_at END) ASC LIMIT 100"""
             ).fetchall()
         for row in rows:
             classification="legacy_or_unclassified"; attempts=0
@@ -789,7 +793,8 @@ class SupervisorService:
                 pass
             classes[classification]=classes.get(classification,0)+1
             items.append({"article_id":int(row["id"]),"channel_id":int(row["channel_id"]),"code":str(row["last_error_code"] or ""),
-                          "classification":classification,"attempts":attempts,"next_retry_at":str(row["next_retry_at"] or "")})
+                          "classification":classification,"attempts":attempts,"next_retry_at":str(row["next_retry_at"] or ""),
+                          "stage":str(row["stage"]),"decision":str(row["decision"]),"detail":str(row["last_error_detail"] or "")[:180]})
         return {"blocked":len(items),"classifications":classes,"items":items[:20]}
 
     def _quality_efficiency_snapshot(self) -> dict[str, Any]:

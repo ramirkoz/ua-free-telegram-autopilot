@@ -8,6 +8,7 @@ import re
 from dataclasses import asdict, dataclass
 from .editorial_core_24 import COMMON, lane_policy, clean_source, field
 from .editorial_policy_244 import guidance, VOICE, voice_issue, regional_reason
+from .editorial_policy_245 import TIME_RULE, VOICE_RULE, POSITIVE, copy_issue
 
 VERSION = '24-release-v1'  # Existing accepted/carryover receipts remain readable.
 
@@ -127,7 +128,12 @@ def parse_brief(raw, source, *, regional=False):
     sig=obj.get('event_signature')
     if not isinstance(sig,dict) or set(sig)!={'actor','action','object','place','date'}: raise ValueError('BRIEF24_SIGNATURE')
     sig={k:_str(sig,k,150,k in ('actor','action','object')) for k in sig}
-    if sig['date'] and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',sig['date']): raise ValueError('BRIEF24_DATE')
+    if sig['date']:
+        from datetime import date
+        try:
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',sig['date']): raise ValueError()
+            date.fromisoformat(sig['date'])
+        except ValueError: raise ValueError('BRIEF24_DATE') from None
     media=_str(obj,'media_intent',20)
     if media not in ('none','image_ok','video_central'): raise ValueError('BRIEF24_MEDIA')
     event_type=_str(obj,'event_type',40,regional)
@@ -150,6 +156,7 @@ def select_prompt(channel,article,source):
         from .editorial import MONITORING_EVENT_TYPES
         instructions+='\nДля publish: event_type (точно один із: '+', '.join(MONITORING_EVENT_TYPES)+'), settled (JSON true/false, не рядок). Застосуй явні дозволи і заборони каналу; не приймай поточний рух загроз.'
     instructions += "\nОСТАННЄ ОБОВ’ЯЗКОВЕ ПРАВИЛО ВЛАСНИКА 2.4.4: " + guidance(lane(channel)) + " Назви у reason_uk конкретну самостійну цінність, а не просто тематику. Якщо її немає — reject."
+    instructions += '\n' + TIME_RULE + '\n' + POSITIVE.get(lane(channel),'')
     return _block(instructions,title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=source)
 
 
@@ -187,8 +194,8 @@ def writer_prompt(channel,article,source,brief,hard):
     from .source_attribution import source_body_context_name
     named=source_body_context_name(channel,article)
     if named: rules+='\nНазви підтверджене джерело в тілі відповідно до налаштувань каналу.'
-    rules += "\n" + VOICE
-    return _block(rules,title=str(field(article,'title')),source=source,brief=asdict(brief),source_name=named)
+    rules += "\n" + VOICE + "\n" + TIME_RULE + "\n" + VOICE_RULE
+    return _block(rules,title=str(field(article,'title')),source=source,source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),source_name=named)
 
 
 CHECKS=('lead','grounded','complete','natural_ukrainian','no_padding')
@@ -221,7 +228,7 @@ def parse_review(raw,text):
 
 
 def review_prompt(article,source,brief,text,channel=None):
-    return _block(COMMON+'\n'+VOICE+'\n'+guidance(lane(channel) if channel is not None else '')+'\nНезалежно перевір POST і доцільність його публікації для цього каналу. Якщо сама тема не має редакційної цінності, verdict=reject, lead=false, reason_uk почни NO_STORY:, issues містить унікальну цитату з POST. Не ремонтуй слабку тему. Для ГРОМАД не вимагай розважальності, але відхиляй оперативний статус. lead: головний факт на початку; grounded: кожен факт підтриманий джерелом; complete: збережені істотні умови і must_keep; natural_ukrainian: природна мова; no_padding: немає води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (непорожня причина до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки додай evidence — дослівний уривок SOURCE (12–320 символів), який підтверджує replacement. Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement — точний виправлений текст (до 1000 символів) або порожній рядок для вилучення. Не додавай непідтверджених фактів; для пропущеного факту заміни найближче речення. Для publish усі true і issues=[]. Поверни лише завершений JSON, без Markdown чи міркувань поза ним. Назва поля саме verdict, не decision. Для publish форма: {"verdict":"publish","checks":{"lead":true,"grounded":true,"complete":true,"natural_ukrainian":true,"no_padding":true},"reason_uk":"конкретна причина","issues":[]}. Це приклад структури, не рішення; виставляй фактичні перевірки.',source=source,title=str(field(article,'title')),brief=asdict(brief),post=text)
+    return _block(COMMON+'\n'+VOICE+'\n'+TIME_RULE+'\n'+VOICE_RULE+'\n'+guidance(lane(channel) if channel is not None else '')+'\nНезалежно перевір POST і доцільність його публікації для цього каналу. Якщо сама тема не має редакційної цінності, verdict=reject, lead=false, reason_uk почни NO_STORY:, issues містить унікальну цитату з POST. Не ремонтуй слабку тему. Для ГРОМАД не вимагай розважальності, але відхиляй оперативний статус. lead: головний факт на початку; grounded: кожен факт підтриманий джерелом; complete: збережені істотні умови і must_keep; natural_ukrainian: природна мова; no_padding: немає води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (непорожня причина до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки додай evidence — дослівний уривок SOURCE (12–320 символів), який підтверджує replacement. Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement — точний виправлений текст (до 1000 символів) або порожній рядок для вилучення. Не додавай непідтверджених фактів; для пропущеного факту заміни найближче речення. Для publish усі true і issues=[]. Поверни лише завершений JSON, без Markdown чи міркувань поза ним. Назва поля саме verdict, не decision. Для publish форма: {"verdict":"publish","checks":{"lead":true,"grounded":true,"complete":true,"natural_ukrainian":true,"no_padding":true},"reason_uk":"конкретна причина","issues":[]}. Це приклад структури, не рішення; виставляй фактичні перевірки.',source=source,title=str(field(article,'title')),source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),post=text)
 
 
 def repair_exact(text,issues):
@@ -240,7 +247,7 @@ def qa(channel,article,text):
     from .source_fact_integrity import non_overridable_quality_issues
     from .study_result_completeness_2347 import study_results_missing_2347
     from .terminal_text_guard_228 import incomplete_terminal_text_228
-    extra = [study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), regional_reason(article,text) if lane(channel)=='regional' else '']
+    extra = [study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), copy_issue(article,text), regional_reason(article,text) if lane(channel)=='regional' else '']
     if _is_editorial_prompt_echo(text): extra.append('PROMPT_ECHO')
     return (*tuple(x for x in extra if x),*non_overridable_quality_issues(channel,article,text),*prepublish_quality_issues(channel,article,text))
 
@@ -250,6 +257,7 @@ def write(engine,channel,article,selection,hard):
     from .domain import Decision
     store=engine.store; aid=int(field(article,'id')); source=_bounded_source(article); brief=brief_for(store,channel,article)
     token=key(channel,article,'draft',asdict(brief),hard)
+    # Existing paid drafts are retained, not regenerated; new deterministic QA applies.
     cached=get_receipt(store,aid,'draft',token)
     if cached is None:
         r=engine.gateway.run(writer_prompt(channel,article,source,brief,hard),purpose='writer',max_output_tokens=1200,timeout_seconds=60)
@@ -398,6 +406,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     aid=int(field(article,'id'))
     token=key(channel,article,'accepted',text)
     accepted=get_receipt(store,aid,'accepted',token)
+    if issue:=copy_issue(article,text): return issue
     if accepted and accepted.get('policy_244'): return ''
     if lane(channel)=='regional' and accepted and str(accepted.get('reason','')).startswith('verified deterministic '):
         return regional_reason(article,text) or voice_issue(text)

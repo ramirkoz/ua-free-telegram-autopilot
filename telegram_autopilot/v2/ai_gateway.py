@@ -48,6 +48,7 @@ _CONTRACT_FAILURE_MARKERS = (
     "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
+    "brief24_unverified_evidence", "brief24_date", "brief24_signature", "brief24_fact_list", "brief24_field_", "review24_checks",
 )
 
 
@@ -1078,6 +1079,8 @@ class AIGateway:
                       operator_configuration_unchanged=True)
                 continue
 
+            from .editorial_policy_245 import selector_output_budget
+            route_output_tokens=selector_output_budget(wire_contract,provider,slot.model,max_output_tokens)
             # Wait in a bounded provider-capacity queue. An OpenRouter call on
             # model A must not block otherwise free capacity for model B.
             # A lock timeout means NOTHING was sent: no paid attempt/token charge,
@@ -1100,7 +1103,7 @@ class AIGateway:
             # Check projected spend before consuming a paid attempt or sending.
             projected = 0.0
             if provider == "openrouter" and auto_copy:
-                projected = estimated_request_usd(prices[slot.model], len(text_prompt + retry_instruction_2370), max_output_tokens)
+                projected = estimated_request_usd(prices[slot.model], len(text_prompt + retry_instruction_2370), route_output_tokens)
                 if projected > AUTO_CALL_USD or paid_spend_232 + projected > paid_spend_limit_232:
                     lock.release()
                     event("ai", "automatic route cost admission denied 2372", model=slot.model, purpose=purpose,
@@ -1116,6 +1119,20 @@ class AIGateway:
                 except Exception:
                     lock.release()
                     raise
+            if provider == "openrouter" and route_output_tokens > max_output_tokens:
+                try:
+                    price_row=next((x for x in model_catalog() if x.id==slot.model),None)
+                    if price_row is None: route_output_tokens=max_output_tokens
+                    else:
+                        projected=estimated_request_usd(price_row,len(text_prompt+retry_instruction_2370),route_output_tokens)
+                        daily=float(getattr(cfg,"openrouter_daily_budget_usd",0) or 0)
+                        monthly=float(getattr(cfg,"openrouter_monthly_budget_usd",0) or 0)
+                        if (projected>AUTO_CALL_USD or
+                            (daily>0 and self.store.openrouter_spend_usd(hours=24)+projected>daily) or
+                            (monthly>0 and self.store.openrouter_spend_usd(month=True)+projected>monthly)):
+                            lock.release(); continue
+                except Exception:
+                    lock.release(); raise
             # Only a real admitted request consumes a per-task paid attempt.
             if provider == "openrouter":
                 from .ai_cost_2360 import reserve_paid_attempt
@@ -1163,7 +1180,7 @@ class AIGateway:
                         slot,
                         cfg,
                         text_prompt + retry_instruction_2370,
-                        max_output_tokens=max_output_tokens,
+                        max_output_tokens=route_output_tokens,
                         timeout_seconds=timeout_seconds,
                         json_mode=json_mode,
                         **({"exact_model": True, "single_request": True} if support_direct or provider == "openrouter" else {}),

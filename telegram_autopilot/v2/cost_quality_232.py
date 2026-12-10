@@ -89,6 +89,8 @@ def retry_instruction_2370(error: Exception) -> str:
     reason = str(error or '').casefold()
     if 'brief24_unverified_evidence' in reason:
         hint = 'Скопіюй кожен evidence дослівно з поля source: неперервний уривок 12–320 символів, бажано короткий. Не перекладай і не перефразовуй докази. Не додавай факти, для яких немає цитати. Поверни весь валідний JSON.'
+    elif 'brief24_date' in reason:
+        hint = 'У event_signature.date поверни реальну точну дату події YYYY-MM-DD; якщо точний день не відомий, поверни порожній рядок. Не вигадуй день, не копіюй дату публікації. Повний JSON.'
     elif 'brief24_field_event_type' in reason or 'brief24_event_type' in reason:
         hint = 'Для регіонального publish обов’язково поверни event_type точно з наведеного списку та settled як JSON true/false. Не вигадуй типи.'
     elif 'brief24_field_verdict' in reason or 'review24_' in reason:

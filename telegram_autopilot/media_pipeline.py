@@ -776,6 +776,16 @@ def prepare_article_media(
             seen_visual.append((featured.perceptual_hash, featured.width / max(1, featured.height)))
         seen_urls.add(featured.url)
         seen_identities.add(_media_identity(featured.url))
+    from .video_links import canonical_video_url
+    from .video_recovery_2381 import central_video_signal
+    # Distinct article-scoped players, not recommendation rails or arbitrary URLs.
+    # A generic single embedded player can represent a central video story;
+    # multiple opaque players must still have independent semantic proof.
+    scoped_players = {canonical_video_url(x.url) for x in body
+        if x.kind == 'iframe' and x.video_provenance == 'article_iframe'
+        and canonical_video_url(x.url) and not _site_widget_media_2330(x)
+        and not _hard_reject(x,marketing_context=marketing_context,story_title=title,story_text=article_text)
+        and (not x.linked_page_url or canonical_video_url(x.linked_page_url)==canonical_video_url(x.url))}
     for item in body:
         # Apply before classification, schema/page declarations and the
         # weak-alt creative-gallery relaxation, including inherited READY.
@@ -870,9 +880,14 @@ def prepare_article_media(
                 item, title=title, article_text=article_text, marketing_context=marketing_context
             )
             from .source_media_2357 import video_has_story_proof
-            if not video_has_story_proof(item, title, article_text):
+            single_scoped_player = (item.kind == 'iframe' and item.video_provenance == 'article_iframe'
+                and len(scoped_players) == 1 and canonical_video_url(item.url) in scoped_players
+                and (not item.linked_page_url or canonical_video_url(item.linked_page_url)==canonical_video_url(item.url))
+                and central_video_signal(title,article_text))
+            if not (video_has_story_proof(item, title, article_text) or single_scoped_player):
                 dropped("video_without_article_proof_2357")
                 continue
+            if single_scoped_player: item.relevance_score=max(55.0,item.relevance_score)
             if item.relevance_score < 38:
                 dropped("low_relevance")
                 continue

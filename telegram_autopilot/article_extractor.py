@@ -446,7 +446,7 @@ class _ArticleHTMLParser(HTMLParser):
                     })
             elif "youtube" in tag or "youtube" in (values.get("class") or "").casefold():
                 video_id = values.get("videoid") or values.get("video-id") or values.get("data-videoid") or values.get("data-video-id") or ""
-                if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id):
+                if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
                     url = editorial_media_candidate(
                         self.base_url, f"https://www.youtube.com/embed/{video_id}", context=self._context(self._attrs_text(values))
                     )
@@ -457,6 +457,8 @@ class _ArticleHTMLParser(HTMLParser):
                             "alt": " ".join((values.get("title") or values.get("aria-label") or "YouTube video").split())[:500],
                             "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
                             "gallery": bool(self.in_gallery),
+                            "video_provenance": "article_iframe" if self.in_article else "gallery_iframe",
+                            "linked_page_url": self.links_by_depth[max(self.links_by_depth)] if self.links_by_depth else "",
                         })
             elif tag == "a":
                 candidate = values.get("href", "")

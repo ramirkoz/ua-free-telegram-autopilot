@@ -1,4 +1,4 @@
-UA FREE Telegram Autopilot V2 2.4.4
+UA FREE Telegram Autopilot V2 2.4.5
 Розпакуйте у нову папку та запустіть UA_FREE_Telegram_Autopilot.exe.
 V2 database: Data\telegram_autopilot_v2.sqlite3
 Логи: Data\logs\v2

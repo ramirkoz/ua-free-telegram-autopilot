@@ -337,7 +337,7 @@ class Publisher:
                                video_fallback_items=recovered.video_fallback_items or tuple(x for x in bundle.items if x.kind == "image")[:1])
             if recovered.video_link and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
-                return replace(bundle,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
+                return replace(bundle if bundle.count and not bundle.media_validation_error else recovered,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
         except Exception as exc:
             event("media","2374 exact-page video recovery failed",level=30,article_id=int(article["id"]),detail=str(exc)[:250])
         return bundle
@@ -803,12 +803,13 @@ class Publisher:
         from .editorial_pipeline_24 import acceptance as acceptance24, enabled as pipeline24_enabled
         pipeline24 = pipeline24_enabled(channel) and not legacy_carryover24
         from .editorial_policy_244 import voice_issue, regional_reason
+        from .editorial_policy_245 import copy_issue
         from .editorial_owner_2368 import role as owner_role
         role244=owner_role(channel)
         if role244=='regional' and (reason244:=regional_reason(article,current_text)):
             self.store.reject_editorial_article(article_id,reason244)
             return reason244
-        if role244 and (reason244:=voice_issue(current_text)):
+        if role244 and (reason244:=(voice_issue(current_text) or copy_issue(article,current_text))):
             self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
             return "QUALITY_BLOCKED"
         if pipeline24_enabled(channel) and (legacy_carryover24 or acceptance24(self.store,channel,article,current_text)):
