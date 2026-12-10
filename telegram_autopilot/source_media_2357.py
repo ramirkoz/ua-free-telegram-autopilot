@@ -49,7 +49,7 @@ def choose_editorial_media(candidates, title: str, article_text: str):
         return (s, -x.position, x.width * x.height)
     ranked = sorted(items, key=score, reverse=True)
     from .video_recovery_2381 import central_video_signal
-    if central_video_signal(title, article_text):
+    if central_video_signal(title, article_text) or any(x.kind == "video" and getattr(x,"video_provenance","") in {"article_html5","jsonld_video","bound_page_video","rss_enclosure"} and video_has_story_proof(x,title,article_text) for x in ranked):
         videos = [x for x in ranked if x.kind == "video" and video_has_story_proof(x, title, article_text)]
         if videos:
             return videos[:1]

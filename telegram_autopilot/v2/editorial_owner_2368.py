@@ -74,6 +74,8 @@ def source_reason(channel: Any, article: Any) -> str:
     if reason := compilation_reason(article):
         return reason
     r = role(channel)
+    from .editorial_policy_244 import source_reason as source_244
+    if reason := source_244(r, article): return reason
     from .editorial_policy_2391 import science_reason as science_2391, creative_reason as creative_2391
     if r == 'science' and (reason := science_2391(article)): return reason
     if r == 'creative' and (reason := creative_2391(article)): return reason
@@ -195,6 +197,9 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     new_issues = (*new_issues, *issues_2390(role(channel),article,text), *issues_2391(role(channel),article,text))
     from .editorial_voice_2392 import copy_issues as issues_2392
     new_issues = (*new_issues, *issues_2392(role(channel), article, text))
+    from .editorial_policy_244 import voice_issue
+    if role(channel) and (issue := voice_issue(text)):
+        new_issues = (*new_issues, issue)
     if role(channel) == 'creative':
         from .editorial_policy_2388 import price_issue
         if issue := price_issue(article, text):

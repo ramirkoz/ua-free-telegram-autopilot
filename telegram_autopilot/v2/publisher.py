@@ -314,7 +314,8 @@ class Publisher:
         if channel.mode != ChannelMode.EDITORIAL or bundle.source_kind == "telegram" or not source_url.startswith(("https://","http://")):
             return bundle
         # A watch link is not a downloaded attachment. Rehydrate the exact article once.
-        if any(x.kind=="video" for x in bundle.items) or not (bundle.video_link or bundle.video_links or _video_expected(article)):
+        from .editorial_pipeline_24 import requires_central_video
+        if any(x.kind=="video" for x in bundle.items) or not (bundle.video_link or bundle.video_links or _video_expected(article) or requires_central_video(self.store,channel,article)):
             return bundle
         try:
             from ..collector import hydrate_article_page, _article_title_identity
@@ -801,6 +802,31 @@ class Publisher:
                   channel_id=channel_id, article_id=article_id)
         from .editorial_pipeline_24 import acceptance as acceptance24, enabled as pipeline24_enabled
         pipeline24 = pipeline24_enabled(channel) and not legacy_carryover24
+        from .editorial_policy_244 import voice_issue, regional_reason
+        from .editorial_owner_2368 import role as owner_role
+        role244=owner_role(channel)
+        if role244=='regional' and (reason244:=regional_reason(article,current_text)):
+            self.store.reject_editorial_article(article_id,reason244)
+            return reason244
+        if role244 and (reason244:=voice_issue(current_text)):
+            self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+            return "QUALITY_BLOCKED"
+        if pipeline24_enabled(channel) and (legacy_carryover24 or acceptance24(self.store,channel,article,current_text)):
+            from .editorial_pipeline_24 import revalidate_ready_244, ManualReview24
+            from .ai_gateway import AIGateway, GatewayExhausted, ArticleBudgetExhausted
+            from .ai_economics_237 import ai_article_scope
+            if not hasattr(self,"_reader_gateway_2359"):
+                self._reader_gateway_2359=AIGateway(self.store)
+            try:
+                with ai_article_scope(channel_id,article_id):
+                    reason244=revalidate_ready_244(self.store,self._reader_gateway_2359,channel,article,current_text)
+            except (GatewayExhausted,ArticleBudgetExhausted,ManualReview24,ValueError) as exc:
+                reason244="READY_POLICY_244: "+str(exc)
+            if reason244:
+                self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+                return "QUALITY_BLOCKED"
+            if legacy_carryover24 and acceptance24(self.store,channel,article,current_text):
+                pipeline24=True
         if pipeline24 and not acceptance24(self.store, channel, article, current_text):
             self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
                 error_code="MANUAL_REVIEW_24", detail="New pipeline acceptance missing or stale")
@@ -1068,6 +1094,12 @@ class Publisher:
                 event("media", "VIDEO_EXPECTED_BUT_NOT_FOUND", level=30, channel_id=channel_id, article_id=article_id, source_url=source_url)
 
         text = str(article["final_text"] or "").strip()
+        if role244 and (reason244:=voice_issue(text)):
+            self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+            return "QUALITY_BLOCKED"
+        if role244=="regional" and (reason244:=regional_reason(article,text)):
+            self.store.reject_editorial_article(article_id,reason244)
+            return reason244
         from .publication_safety import is_ai_rejection_text
         if is_ai_rejection_text(text):
             self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
