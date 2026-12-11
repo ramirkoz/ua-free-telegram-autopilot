@@ -335,9 +335,9 @@ class Publisher:
             # Keep original media selection unless a validated direct video exists.
             if any(x.kind=="video" for x in recovered.items) and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="direct_video")
-                return replace(recovered, video_link=recovered.video_link or bundle.video_link,
-                               video_links=recovered.video_links or bundle.video_links,
-                               video_fallback_items=recovered.video_fallback_items or tuple(x for x in bundle.items if x.kind == "image")[:1])
+                # Do not carry forward a legacy link or photo whose original
+                # provenance was not established by the refreshed article.
+                return recovered
             if recovered.video_link and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
                 return replace(recovered,video_embed_count=recovered.video_embed_count)

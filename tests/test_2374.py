@@ -60,7 +60,7 @@ class Tests2374(unittest.TestCase):
   a=dict(row(119432),title='New trailer released',raw_text='Watch the trailer below',final_text='Трейлер.')
   c=NS(mode=ChannelMode.EDITORIAL)
   img=MediaItem('image','https://example.com/hero.jpg');bundle=MediaBundle((img,),source_kind='web')
-  link='https://www.youtube.com/watch?v=abcdefghijk';recovered=MediaBundle((img,),source_kind='web',video_link=link,video_links=(link,))
+  link='https://www.youtube.com/watch?v=abcdefghijk';recovered=MediaBundle((img,),source_kind='web',video_link=link,video_links=(link,),provenance=(('image',img.url,'ARTICLE_DOM'),('video',link,'ARTICLE_PLAYER')))
   good=NS(title=a['title'],article_layout_json=json.dumps({'article_identity':{'status':'MATCH'}}),media_urls=[])
   with patch('telegram_autopilot.collector.hydrate_article_page',return_value=good) as fetch,patch('telegram_autopilot.v2.publisher.build_publication_media_bundle',return_value=recovered):
    out=Publisher(None)._recover_expected_video_2374(c,a,a['source_url'],bundle,set());self.assertEqual(out.items,bundle.items);self.assertEqual(out.video_link,link);fetch.assert_called_once()
