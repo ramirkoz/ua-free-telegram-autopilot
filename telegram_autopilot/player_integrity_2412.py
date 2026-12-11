@@ -37,6 +37,10 @@ def metadata_verdict(article_title, media_title):
     # least two distinct specific terms and substantial media-title coverage.
     if len(hits) >= 2 and len(hits) / len(set(b)) >= 0.40:
         return "PASS"
+    if len(hits)>=3 and len(hits)/len(set(b))>=0.25:return "PASS"
+    # Sequel identifiers are specific only as a contiguous entity phrase.
+    def sequels(s):return set(re.findall(r"(?i)\b([a-z][a-z0-9]{3,} (?:ii|iii|iv|v|vi|vii|viii|ix|x))\b",str(s or "").casefold()))
+    if hits and sequels(article_title)&sequels(media_title):return "PASS"
     return "MEDIA_ENGINE_SEMANTIC_UNVERIFIED"
 
 
@@ -47,9 +51,18 @@ def _player_id(url):
     return parts.path.rstrip("/").rsplit("/", 1)[-1]
 
 
+def validated_metadata_title(info,player):
+    if not isinstance(info,dict) or info.get("_type") not in (None,"video") or canonical_video_url(info.get("webpage_url",""))!=player or str(info.get("id",""))!=_player_id(player):return ""
+    title=info.get("title")
+    return title if isinstance(title,str) and 0<len(title)<=1000 else ""
+
+
 def _provider_title(player):
     from . import media_engine_246 as engine
     now = time.monotonic()
+    with engine._LOCK:
+        cached_bytes=engine._CACHE.get(player);proof=engine._PROOF.get(player)
+        if cached_bytes and proof and now-cached_bytes[0]<7200:return proof[1],"PASS"
     with _LOCK:
         cached = _META.get(player)
         if cached and now - cached[0] < (900 if cached[1] else 180):
@@ -107,16 +120,10 @@ def check_prepared_player(item, article_title):
     player = canonical_video_url(item.source_url)
     if not player:
         return "NOT_EXTERNAL_PLAYER"
-    _, verdict = check_player(player, article_title)
-    if verdict != "PASS":
-        return verdict
-    digest = hashlib.sha256(item.data).hexdigest()
-    if digest != item.digest:
-        return "MEDIA_ENGINE_PREPARED_DIGEST_MISMATCH"
+    digest=hashlib.sha256(item.data).hexdigest()
+    if digest!=item.digest:return "MEDIA_ENGINE_PREPARED_DIGEST_MISMATCH"
     with engine._LOCK:
-        receipt = engine._CACHE.get(player)
-        if not receipt or time.monotonic() - receipt[0] >= 7200:
-            return "MEDIA_ENGINE_PREPARED_RECEIPT_MISSING"
-        if hashlib.sha256(receipt[1]).hexdigest() != digest:
-            return "MEDIA_ENGINE_PREPARED_DIGEST_MISMATCH"
-    return "PASS"
+        receipt=engine._CACHE.get(player);proof=engine._PROOF.get(player)
+        if not receipt or not proof or time.monotonic()-receipt[0]>=7200:return "MEDIA_ENGINE_PREPARED_RECEIPT_MISSING"
+        if proof[0]!=digest or hashlib.sha256(receipt[1]).hexdigest()!=digest:return "MEDIA_ENGINE_PREPARED_DIGEST_MISMATCH"
+        return metadata_verdict(article_title,proof[1])

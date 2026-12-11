@@ -37,7 +37,7 @@ def ensure_media_for_editorial_writer(store: Any, channel: Any, article: Any) ->
     prepared=build_publication_media_bundle(channel,article,excluded_urls=recurring) if recurring else build_publication_media_bundle(channel,article)
     intent=central_video_intent(store,channel,article)
     title,raw=str(field(article,'title')),str(field(article,'raw_text'))
-    central = central_video_signal(title,'') or (intent if intent is not None else central_video_signal(title,raw))
+    central = central_video_signal(title,raw) or intent is True or getattr(prepared,"central_source_video",False)
     attempted_players = {}
     player_errors = {}
     def usable(b):

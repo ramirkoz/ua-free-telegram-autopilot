@@ -63,6 +63,8 @@ def regional_reason(article, text=''):
     return ''
 
 def source_reason(role, article):
+    from .editorial_policy_2415 import source_reason as owner_2415
+    if reason := owner_2415(role, article): return reason
     from .editorial_policy_247 import source_reason as owner_247
     if reason := owner_247(role, article): return reason
     if role=='regional': return regional_reason(article)

@@ -848,16 +848,8 @@ def _node_url_candidates(value):
 
 
 def _jsonld_node_matches_article(node: dict, *, title: str, base_url: str) -> bool:
-    article_title = str(node.get("headline") or node.get("name") or "")
-    title_tokens = _meaningful_tokens(title)
-    node_tokens = _meaningful_tokens(article_title)
-    if title_tokens and node_tokens and (title_tokens & node_tokens):
-        return True
-    for key in ("mainEntityOfPage", "url", "@id"):
-        for candidate in _node_url_candidates(node.get(key)):
-            if _same_article_url(base_url, urljoin(base_url, candidate)):
-                return True
-    return False
+    from .media_provenance_2414 import schema_matches
+    return schema_matches(node,title,base_url)
 
 
 def _jsonld_article_image_candidates(html: str, base_url: str, title: str = "", *, limit: int = 24) -> list[str]:
@@ -939,6 +931,11 @@ def _jsonld_video_media_candidates(html: str, base_url: str, title: str = "") ->
                 for nested in value:
                     collect(nested)
         collect(video_value)
+        refs=video_value if isinstance(video_value,list) else [video_value]
+        for ref in refs:
+            if isinstance(ref,dict) and ref.get("@id"):
+                matching=[n for n in nodes if n.get("@id")==ref.get("@id") and "videoobject" in _node_types(n)]
+                if len(matching)==1 and matching[0] not in candidates:candidates.append(matching[0])
         for candidate in candidates:
             video, poster = _video_object_values(candidate, base_url)
             if video or poster:
@@ -949,9 +946,10 @@ def _jsonld_video_media_candidates(html: str, base_url: str, title: str = "") ->
     for node in nodes:
         if "videoobject" not in _node_types(node):
             continue
-        own = " ".join(str(node.get(key) or "") for key in ("name", "headline", "description"))
-        if title_tokens and not (title_tokens & _meaningful_tokens(own)):
-            continue
+        from .media_provenance_2414 import same_page, same_headline
+        refs=list(_node_url_candidates(node.get("mainEntityOfPage")))
+        if not refs or not all(same_page(base_url,urljoin(base_url,v)) for v in refs):continue
+        if not same_headline(title,node.get("name") or node.get("headline") or ""):continue
         video, poster = _video_object_values(node, base_url)
         if video or poster:
             return video, poster
@@ -971,6 +969,7 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
     # independently from page-level OG metadata.  RC70 could publish a stale/unrelated
     # OG image when a publisher page exposed no body image, which is worse than no media.
     from .article_scope_246 import isolate
+    original_html = html
     html, scoped_246 = isolate(html, base_url)
     article_parser = _parse_scope(html, base_url, include_main=False)
     # Recover galleries whose only structural signal is a visible VIEW GALLERY
@@ -1185,8 +1184,11 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
             if featured_watch and featured_watch not in video_links:
                 video_links.insert(0, featured_watch)
 
+    from .media_provenance_2414 import page_receipt, KEY
+    proof = page_receipt(original_html,base_url,title)
     layout_json = json.dumps({
-        "version": 8,
+        KEY: [proof],
+        "version": 9,
         "dom_scope_246": scoped_246,
         "video_links": video_links[:10],
         "video_embed_count": len(video_links),

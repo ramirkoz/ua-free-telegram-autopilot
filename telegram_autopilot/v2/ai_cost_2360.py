@@ -70,6 +70,10 @@ def review_key(channel, article, text):
              str(getattr(channel,'editorial_runtime_profile','')), repr(getattr(channel,'policy',None)),
              _field(article,'title'), _field(article,'raw_text'),
              _field(article,'canonical_source_url'), _field(article,'source_url'), str(text).strip()]
+    from .editorial_owner_2368 import role
+    if role(channel)=='creative':
+        from .editorial_policy_2415 import REVISION
+        parts.append(REVISION)
     return hashlib.sha256(json.dumps(parts,ensure_ascii=False).encode()).hexdigest()
 
 
