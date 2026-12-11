@@ -1103,6 +1103,35 @@ class Publisher:
         verified_videos = list(dict.fromkeys(
             [*getattr(bundle, "video_links", ()), *([bundle.video_link] if bundle.video_link else [])]
         ))
+        # Scope alone must never authorize a video footer or a download.
+        # This also covers stored/inherited layouts created by earlier versions.
+        if bundle.source_kind != "telegram":
+            from ..player_integrity_2412 import check_player
+            from ..video_links import canonical_video_url
+            from .editorial_core_24 import field
+            approved_links = []
+            checked_players = {}
+            for candidate in dict.fromkeys([*verified_videos, *(x.url for x in bundle.items if x.kind == "video")]):
+                player = canonical_video_url(candidate)
+                if not player:
+                    continue
+                _, verdict = check_player(player, str(field(article, "title")))
+                checked_players[player] = verdict
+                event("media", "2412 external player evidence gate", channel_id=channel_id,
+                      article_id=article_id, state=verdict)
+                if verdict == "PASS" and candidate in verified_videos:
+                    approved_links.append(candidate)
+            for item in bundle.items:
+                if item.kind != "video":
+                    continue
+                player = canonical_video_url(item.url)
+                if player and checked_players.get(player) != "PASS":
+                    verdict = checked_players.get(player, "MEDIA_ENGINE_SEMANTIC_UNKNOWN")
+                    self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                        error_code=verdict, detail="Independent external player evidence unavailable",
+                        retry_seconds=1800, count_attempt=False)
+                    return verdict
+            verified_videos = approved_links
         if verified_videos:
             if attribution_labels is None:
                 count = len(attribution_urls)

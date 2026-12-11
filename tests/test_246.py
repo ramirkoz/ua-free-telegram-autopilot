@@ -55,7 +55,7 @@ def test_actual_telegram_adapter_uses_bytes():
 def test_player_prewriter(available):
     a=article();c=SimpleNamespace(id=2,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:'required'))
     b=MediaBundle((MediaItem('video',PLAYER),),video_link=PLAYER)
-    with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=b),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.v2.publisher.Publisher') as pub,patch('telegram_autopilot.media_engine_246.download_player',side_effect=None if available else MediaEngineError('missing tools'),return_value=b'mp4') as dl:
+    with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=b),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.v2.publisher.Publisher') as pub,patch('telegram_autopilot.player_integrity_2412.check_player',return_value=('Apple Accessibility Film','PASS')),patch('telegram_autopilot.media_engine_246.download_player',side_effect=None if available else MediaEngineError('missing tools'),return_value=b'mp4') as dl:
         pub.return_value._recover_expected_video_2374.return_value=b
         if available: assert ensure_media_for_editorial_writer(object(),c,a)==a
         else:

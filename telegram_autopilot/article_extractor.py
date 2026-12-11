@@ -1171,7 +1171,7 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
             try:
                 player,reason=discover_in_html(html,base_url,title)
                 if player:
-                    blocks.append({"type":"media","kind":"iframe","url":player,"alt":title,"context":title,"caption":"","position":0.1,"index":max([int(b.get("index") or 0) for b in blocks]+[0])+1,"video_provenance":"article_iframe"})
+                    blocks.append({"type":"media","kind":"iframe","url":player,"alt":"","context":"scoped_player_candidate","caption":"","position":0.1,"index":max([int(b.get("index") or 0) for b in blocks]+[0])+1,"video_provenance":"article_iframe"})
                     video_links=[player]
             except (ImportError,ValueError,RecursionError):pass
     if parser.featured_video:

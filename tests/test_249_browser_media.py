@@ -79,3 +79,11 @@ def test_static_lazy_video():
  title='World of Tanks Christmas short film'
  e=extract_article_content(html(f'<div class="video-player" data-player-url="{EMBED}"></div>',title=title),URL)
  assert PLAYER in json.loads(e.layout_json)['video_links']
+
+def test_static_recovery_never_copies_article_title_into_evidence():
+    title='World of Tanks Christmas short film'
+    e=extract_article_content(html(f'<div class="video-player" data-player-url="{EMBED}"></div>',title=title),URL)
+    layout=json.loads(e.layout_json)
+    players=[x for x in layout['blocks'] if x.get('kind')=='iframe' and x.get('url')==PLAYER]
+    assert players
+    assert all(x.get('alt')!=title and x.get('context')!=title for x in players)

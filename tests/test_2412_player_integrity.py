@@ -55,3 +55,16 @@ def test_browser_candidate_never_fabricates_article_title():
     channel=ChannelConfig(1,"CTRL+UA","",editorial_runtime_profile=EditorialRuntimeProfile.COMMERCIAL_EDITORIAL,policy=ChannelPolicy(media_policy="required"))
     with patch("telegram_autopilot.collector.hydrate_article_page",return_value=SimpleNamespace(title=SANDVIK,article_layout_json="{}",media_urls=[])),patch("telegram_autopilot.v2.editorial_pipeline_24.requires_central_video",return_value=True),patch("telegram_autopilot.browser_media_249.discover",return_value=(BAD,"FOUND")),patch.object(gate,"_provider_title",return_value=(LUCID,"PASS")):
         assert not Publisher(object())._recover_expected_video_2374(channel,article,url,MediaBundle(()),set()).count
+
+def test_unverified_player_never_downloaded_before_writer():
+    from telegram_autopilot.v2.editorial_media_preflight_237 import ensure_media_for_editorial_writer,MediaPreflightPending
+    from telegram_autopilot.v2.media_pipeline import MediaBundle,MediaItem
+    from telegram_autopilot.v2.domain import ChannelMode
+    article=dict(id=133992,title=SANDVIK,raw_text=SANDVIK,source_url="https://electrek.co/story")
+    channel=SimpleNamespace(id=1,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:"required"))
+    bundle=MediaBundle((MediaItem("video",BAD),),video_link=BAD)
+    with patch("telegram_autopilot.v2.media_pipeline.build_publication_media_bundle",return_value=bundle),patch("telegram_autopilot.v2.editorial_pipeline_24.central_video_intent",return_value=True),patch("telegram_autopilot.v2.publisher.Publisher") as pub,patch.object(gate,"_provider_title",return_value=(LUCID,"PASS")),patch.object(engine,"download_player") as dl:
+        pub.return_value._recover_expected_video_2374.return_value=bundle
+        with pytest.raises(MediaPreflightPending,match="MEDIA_ENGINE_SEMANTIC_UNVERIFIED"):
+            ensure_media_for_editorial_writer(object(),channel,article)
+        dl.assert_not_called()

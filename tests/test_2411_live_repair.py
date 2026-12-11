@@ -78,7 +78,7 @@ def test_player_failure_retains_typed_reason():
     a=dict(id=1,title='Official film trailer',raw_text='Film trailer',source_url='https://example.org/story')
     c=SimpleNamespace(id=2,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:'required'))
     b=MediaBundle((MediaItem('video',player),),video_link=player)
-    with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=b),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.v2.publisher.Publisher') as pub,patch('telegram_autopilot.media_engine_246.download_player',side_effect=MediaEngineError('MEDIA_ENGINE_ACCESS_RESTRICTED')) as dl:
+    with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=b),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.v2.publisher.Publisher') as pub,patch('telegram_autopilot.player_integrity_2412.check_player',return_value=('Independently verified fixture trailer','PASS')),patch('telegram_autopilot.media_engine_246.download_player',side_effect=MediaEngineError('MEDIA_ENGINE_ACCESS_RESTRICTED')) as dl:
         pub.return_value._recover_expected_video_2374.return_value=b
         with pytest.raises(MediaPreflightPending,match='central_video_download_failed:MEDIA_ENGINE_ACCESS_RESTRICTED'):
             ensure_media_for_editorial_writer(object(),c,a)
