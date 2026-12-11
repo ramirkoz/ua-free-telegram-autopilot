@@ -361,3 +361,38 @@ def candidate_model_ids_for_task(
         )
     )
 
+
+
+# 2.4.13: separate, capability-filtered live catalog. Never read a legacy
+# text cache (its missing image capability fields mean unknown, not false).
+_VISION_ROWS: tuple[OpenRouterModel, ...] = ()
+_VISION_AT = 0.0
+_VISION_REFRESH_LOCK = threading.Lock()
+
+def vision_catalog(*, timeout: float = 12.0) -> tuple[OpenRouterModel, ...]:
+    global _VISION_ROWS, _VISION_AT
+    with _VISION_REFRESH_LOCK:
+        now = time.monotonic()
+        if _VISION_AT and now - _VISION_AT < (1800 if _VISION_ROWS else 120):
+            return _VISION_ROWS
+        try:
+            response = fetch_url(
+                "https://openrouter.ai/api/v1/models?input_modalities=image%2Ctext&output_modalities=text",
+                headers={"Accept": "application/json"}, timeout=timeout,
+                max_bytes=12 * 1024 * 1024, allowed_content_types={"application/json"},
+                max_redirects=0, allow_http_errors=True,
+            )
+            if response.status >= 400:
+                raise RuntimeError("vision catalog HTTP error")
+            # Require declared text output and image input, not model-name heuristics.
+            payload = response.json()
+            data = payload.get("data", []) if isinstance(payload, dict) else []
+            rows = _parse({"data": [r for r in data if isinstance(r, dict)
+                and isinstance(r.get("architecture"), dict)
+                and "text" in (r["architecture"].get("output_modalities") or [])
+                and "image" in (r["architecture"].get("input_modalities") or [])]})
+            _VISION_ROWS = tuple(r for r in rows if r.image_input)
+        except Exception:
+            _VISION_ROWS = ()
+        _VISION_AT = time.monotonic()
+        return _VISION_ROWS

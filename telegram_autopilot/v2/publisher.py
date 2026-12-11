@@ -1642,7 +1642,7 @@ class Publisher:
             if vision != "PASS":
                 self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
                     error_code=vision, detail="Actual web media visual relevance unverified",
-                    retry_seconds=600 if vision == "VISION_BUSY" else 1800, count_attempt=False)
+                    retry_seconds=1800 if vision in {"VISION_UNRELATED","VISION_UNVERIFIED","VISION_DIGEST_MISMATCH"} else 180, count_attempt=False)
                 return vision
         sent_count = already_sent
         final_caption_message_id = ""

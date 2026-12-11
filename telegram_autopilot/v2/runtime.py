@@ -202,6 +202,9 @@ class RuntimeEngine:
         recovered = recover_creative_2385(self.store, self.started_at)
         from .retry_recovery_242 import recover
         recovered_retries = recover(self.store, previous_started_at, self.started_at)
+        from .media_vision_2412 import retry_legacy_no_model_once
+        vision_ready = retry_legacy_no_model_once(self.store, self.started_at)
+        event("media", "2413 legacy transient vision retry advanced", count=vision_ready)
         if recovered_retries:
             event("worker", "2.4.2 confirmed retry jobs restored", channels=recovered_retries)
         event("ingest", "strict runtime start fence 2367", retired=retired, restart_gap_admission=False, creative_rolling_recovered_2385=recovered)
