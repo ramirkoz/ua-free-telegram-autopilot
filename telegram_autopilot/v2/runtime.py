@@ -691,11 +691,11 @@ class RuntimeEngine:
             # later publisher page refresh; no costly writer has been called.
             self.store.defer_job(job_id,blocked_by=BlockedBy.MEDIA,
                                  error_code='MEDIA_PREWRITE',detail=str(exc),
-                                 retry_seconds=1200,count_attempt=False)
+                                 retry_seconds=exc.retry_seconds,count_attempt=False)
             self._job_activity(state,'deferred')
             event('worker','required editorial media deferred before paid AI',
                   channel_id=channel_id,article_id=article_id,job_id=job_id,
-                  retry_seconds=1200)
+                  retry_seconds=exc.retry_seconds,reason=str(exc)[:180])
             return True
         except GatewayExhausted as exc:
             # 2.3.42: a full local provider-capacity queue is not article QA.

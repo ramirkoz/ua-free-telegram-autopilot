@@ -43,13 +43,13 @@ def test_202_accepts_article_body_youtube_embed() -> None:
         <article>
           <h1>AI agent design explained</h1>
           <p>This story includes its own explainer video.</p>
-          <iframe src="https://www.youtube.com/embed/abc123" title="AI agent design explained"></iframe>
+          <iframe src="https://www.youtube.com/embed/aBcdEFg1234" title="AI agent design explained"></iframe>
         </article>
       </body>
     </html>
     """
     out = extract_article_content(html, "https://example.com/ai-agent-design-explained")
-    assert any(item == "iframe|https://www.youtube.com/embed/abc123" for item in out.media_urls)
+    assert any(item == "iframe|https://www.youtube.com/watch?v=aBcdEFg1234" for item in out.media_urls)
 
 
 def test_202_accepts_page_video_when_asset_contains_same_article_id() -> None:

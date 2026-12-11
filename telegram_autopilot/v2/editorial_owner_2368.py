@@ -200,6 +200,9 @@ def copy_issues(channel: Any, article: Any, text: str) -> tuple[str, ...]:
     from .editorial_policy_244 import voice_issue
     if role(channel) and (issue := voice_issue(text)):
         new_issues = (*new_issues, issue)
+    from .editorial_policy_247 import copy_issue as copy_247
+    if role(channel) and (issue := copy_247(text)):
+        new_issues = (*new_issues, issue)
     if role(channel) == 'creative':
         from .editorial_policy_2388 import price_issue
         if issue := price_issue(article, text):

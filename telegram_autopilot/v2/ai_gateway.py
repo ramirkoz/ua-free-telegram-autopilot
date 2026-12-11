@@ -48,7 +48,7 @@ _CONTRACT_FAILURE_MARKERS = (
     "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
-    "brief24_unverified_evidence", "brief24_date", "brief24_signature", "brief24_fact_list", "brief24_field_", "review24_checks",
+    "brief24_unverified_evidence", "brief24_date", "brief24_signature", "brief24_fact_list", "brief24_field_", "review24_checks", "review24_local_qa_unresolved",
 )
 
 

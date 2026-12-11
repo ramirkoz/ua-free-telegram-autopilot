@@ -90,7 +90,7 @@ def test_restored_film_is_central():
     assert central_video_signal(TITLE,'')
     assert not central_video_signal('Restored historic film camera','')
 
-@pytest.mark.parametrize('kind,link,passes',[('image','',False),('video','',True),('image','https://www.youtube.com/watch?v=abcdefghijk',True)])
+@pytest.mark.parametrize('kind,link,passes',[('image','',False),('video','',True),('image','https://www.youtube.com/watch?v=abcdefghijk',False)])
 def test_prewrite_central_video(kind,link,passes):
     channel=SimpleNamespace(id=2,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:'required'))
     bundle=MediaBundle((MediaItem(kind,'https://example.org/media.mp4' if kind=='video' else 'https://example.org/photo.jpg'),),video_link=link)

@@ -22,7 +22,7 @@ class Tests(unittest.TestCase):
   for x in json.loads(path.read_text(encoding="utf-8")):
    with self.subTest(post=x['primary_message_id']):
     r=story(x['title'],x['title']+'\n'+x['final_text']);code=source_reason(C[x['channel_id']],r)
-    self.assertEqual(bool(code),x['primary_message_id'] in {'2247','2250','1492','5861'})
+    self.assertEqual(bool(code),x['primary_message_id'] in {'2247','2250','1492','5861','5853','5854'})
  def test_scope(self):
   self.assertTrue(applies(C[1]));self.assertTrue(applies(C[2]));self.assertFalse(applies(C[3]));self.assertEqual(guidance(C[3]),'')
  def test_wire(self):

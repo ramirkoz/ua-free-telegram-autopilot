@@ -134,6 +134,8 @@ def source_same_event_without_update(current: Any, prior: Any) -> bool:
     are required. A new confirmed status, number or different street wins
     over similarity. This is not a broad embedding/AI topic classifier.
     """
+    from .regional_daily_event_231 import aggregate_relation_2410
+    if relation:=aggregate_relation_2410(current,prior):return relation=="DUPLICATE"
     from .regional_integrity_2378 import distinct_event_reason
     if distinct_event_reason(current, prior):
         return False
@@ -176,6 +178,8 @@ def recent_committed_source_duplicate(
     Caller may mark the returned article as a duplicate before sending;
     this function never writes to the operator database.
     """
+    daily=recent_committed_daily_duplicate_2411(store,channel_id,article_id,article,window_hours=window_hours)
+    if daily:return daily
     # Honor tighter operator channel windows; never expand them to six hours.
     hours = min(6, int(window_hours))
     if hours <= 0:
@@ -211,4 +215,23 @@ def recent_committed_source_duplicate(
             continue
         if source_same_event_without_update(article, row):
             return int(row["id"])
+    return 0
+
+
+def recent_committed_daily_duplicate_2411(store,channel_id,article_id,article,*,window_hours):
+    """Compare a dated digest to actual delivery receipts within operator history.
+    The 18h source-date bound remains authoritative; never use READY or UNKNOWN.
+    """
+    from .regional_daily_event_231 import daily_signature_2411, aggregate_relation_2410
+    if not daily_signature_2411(article) or int(window_hours)<=0:return 0
+    hours=min(24,int(window_hours))
+    with store.connect() as con:
+        rows=con.execute("""SELECT a.* FROM articles a WHERE a.channel_id=? AND a.id<>?
+            AND a.stage='PUBLISHED' AND a.decision='PUBLISH'
+            AND datetime(a.published_at)>=datetime('now',?)
+            AND (EXISTS(SELECT 1 FROM publication_delivery_journal j WHERE j.article_id=a.id AND j.channel_id=a.channel_id AND j.state='COMMITTED')
+            OR EXISTS(SELECT 1 FROM delivery_receipt_archive h WHERE h.article_id=a.id AND h.channel_id=a.channel_id AND h.state='COMMITTED'))
+            ORDER BY datetime(a.published_at) DESC LIMIT 512""",(int(channel_id),int(article_id),f'-{hours} hours')).fetchall()
+    for prior in rows:
+        if aggregate_relation_2410(article,prior)=='DUPLICATE':return int(prior['id'])
     return 0

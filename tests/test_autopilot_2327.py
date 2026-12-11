@@ -145,7 +145,9 @@ class Test2327Media(unittest.TestCase):
         channel.mode=ChannelMode.EDITORIAL
         channel.policy.normalized_media_policy.return_value='required'
         article={'id':9}
-        with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=MagicMock(count=1)):
+        from telegram_autopilot.v2.media_pipeline import MediaBundle, MediaItem
+        bundle=MediaBundle((MediaItem('image','https://example.com/story.jpg'),))
+        with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=bundle), patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=False):
             with patch('telegram_autopilot.v2.publisher.Publisher') as publisher:
                 self.assertIs(ensure_media_for_editorial_writer(MagicMock(),channel,article),article)
                 publisher.assert_not_called()

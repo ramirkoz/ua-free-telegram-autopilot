@@ -340,13 +340,39 @@ class Publisher:
                 return replace(bundle if bundle.count and not bundle.media_validation_error else recovered,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
         except Exception as exc:
             event("media","2374 exact-page video recovery failed",level=30,article_id=int(article["id"]),detail=str(exc)[:250])
+        # Dynamic recovery only for a confirmed central video and exact source.
+        # Existing identity/provenance failures are never converted to approval.
+        if not bundle.media_validation_error and (_video_expected(article) or requires_central_video(self.store,channel,article)):
+            try:
+                from ..browser_media_249 import discover
+                from ..video_links import canonical_video_url
+                from dataclasses import replace
+                from .event_memory import _v
+                from .media_pipeline import MediaItem
+                from ..media import media_identity
+                raw_layout=json.loads(str(_v(article,"article_layout_json") or "{}"))
+                if (raw_layout.get("article_identity") or {}).get("status")=="MISMATCH":return bundle
+                player,reason=discover(source_url,_v(article,"title"))
+                event("media","249 browser player discovery",article_id=int(article["id"]),state=reason,player_found=bool(player))
+                if not player or canonical_video_url(player)!=player:return bundle
+                if any(media_identity('video',u)==media_identity('video',player) for u in (excluded_urls or ())):return bundle
+                # Use a single source-bound media block; existing semantic gate
+                # and canonical player selection remain authoritative.
+                copy=dict(article)
+                copy.update(article_layout_json=json.dumps({"blocks":[{"type":"media","kind":"iframe","url":player,"alt":_v(article,"title"),"context":_v(article,"title"),"position":0.1,"index":1,"video_provenance":"article_iframe"}],"video_links":[player],"video_embed_count":1}),media_json="[]")
+                recovered=build_publication_media_bundle(channel,copy,excluded_urls=excluded_urls)
+                if not recovered.media_validation_error and recovered.items==(MediaItem('video',player),):
+                    event("media","249 exact-page browser player recovered",article_id=int(article["id"]),mode="playwright")
+                    return replace(recovered,video_embed_count=1)
+            except Exception as exc:
+                event("media","249 browser recovery failed",level=30,article_id=int(article["id"]),detail=type(exc).__name__)
         return bundle
 
     def _central_video_backoff_2387(self, article, bundle, channel_id):
         # No new send or replay: bounded existing recovery state, not AI rewrite.
         article_id = int(article["id"])
         classification, retry_seconds, attempt = self._media_recovery_plan(article, bundle, video_expected=True)
-        detail = f"Центральне відео не підготовлено і немає підтвердженого відеопосилання; attempt={attempt}"
+        detail = f"Центральний відеофайл не підготовлено; посилання не замінює відео; attempt={attempt}"
         if classification == "permanent":
             self.store.archive_permanent_missing_media(article_id, detail=detail)
         else:
@@ -1164,7 +1190,7 @@ class Publisher:
         central_video_required_2387 = bool(channel.mode == ChannelMode.EDITORIAL
             and bundle.source_kind != "telegram"
             and (headline_video or (intent24 if intent24 is not None else central_video_signal(str(article["title"] or ""), str(article["raw_text"] or "")))))
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in bundle.items):
+        if central_video_required_2387 and not any(x.kind == "video" for x in bundle.items):
             return self._central_video_backoff_2387(article, bundle, channel_id)
         if policy == "required" and not bundle.count:
             classification, retry_seconds, media_attempt = self._media_recovery_plan(article, bundle, video_expected=_video_expected(article))
@@ -1316,7 +1342,7 @@ class Publisher:
         # A direct video failing before ANY send may degrade only to independently
         # validated story art, not to an unrelated poster. Preserve verified footer.
         if (channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram"
-                and not prepared and prepare_failures and bundle.video_fallback_items
+                and not central_video_required_2387 and not prepared and prepare_failures and bundle.video_fallback_items
                 and all(str(raw).startswith("video|") for raw, _ in prepare_failures)
                 and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids")):
             original_failures = list(prepare_failures)
@@ -1332,6 +1358,16 @@ class Publisher:
                 prepared, prepare_failures = fallback, []
                 bundle = replace(bundle, items=bundle.video_fallback_items,
                                  declared_media_count=len(fallback), source_media_count=len(fallback))
+        if prepare_failures:
+            # Fixed vocabulary only: no raw stderr, URLs or credentials in telemetry.
+            from ..media_engine_246 import classify_player_error
+            failure_codes={}
+            for raw, exc in prepare_failures:
+                code=str(exc).split(':',1)[0]
+                if not re.fullmatch(r'MEDIA_ENGINE_[A-Z0-9_]{1,60}|VIDEO_CONTAINER_UNVERIFIED_2381',code):
+                    code=classify_player_error(str(exc)) if str(raw).startswith('video|') else 'MEDIA_DOWNLOAD_FAILED'
+                failure_codes[code]=failure_codes.get(code,0)+1
+            event('media','2410 media preparation failure codes',channel_id=channel_id,article_id=article_id,codes=failure_codes)
         before_visual_dedupe = list(prepared)
         prepared, visual_duplicate_count = remove_visual_duplicates(prepared)
         # 2.2.3: exact evidence for replaying a media incident from original bytes.
@@ -1362,7 +1398,7 @@ class Publisher:
             video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0),
         )
 
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+        if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
 
         # Preserve source-owned media also when preferred/optional downloads fail.
@@ -1502,7 +1538,7 @@ class Publisher:
                           repeated_count=len(repeated), source_url=source_url)
                     return "WEB_MEDIA_REUSED_UNRELATED_2324"
 
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+        if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)

@@ -212,6 +212,16 @@ def attempt_shape(prompt: str) -> dict:
     header = value[:marker.start()] if marker else value
     tail = value[marker.end():] if marker else ''
     source, sep, draft = tail.partition('\nDRAFT:\n')
+    # 2.4 JSON DATA includes both source and POST in one protected block.
+    block = re.fullmatch(r'<<<DATA ([0-9a-f]+)>>>\n(.*)\n<<<END DATA \1>>>', tail, flags=re.S)
+    if block:
+        import json
+        try:
+            payload = json.loads(block.group(2))
+            if isinstance(payload,dict) and isinstance(payload.get('source'),str):
+                source=payload['source']; draft=payload.get('post',payload.get('draft',''))
+                return dict(prompt_hash=hashlib.sha256(value.encode()).hexdigest(),prompt_chars=len(value),instruction_chars=len(header),source_section_chars=len(source),draft_section_chars=len(draft) if isinstance(draft,str) else 0)
+        except (TypeError,ValueError): pass
     if not sep:
         end = re.search(r'(?m)^<<<END SOURCE [0-9a-f]+>>>', tail)
         if end:

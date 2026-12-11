@@ -39,7 +39,8 @@ def test_windows_portable_really_installs_and_smokes_timezone():
         Path(__file__).resolve().parents[1]
         / ".github" / "workflows" / "release.yml"
     ).read_text(encoding="utf-8")
-    assert "'tzdata>=2025.2' pip" in workflow
+    install_line = next(line for line in workflow.splitlines() if "pip install" in line and "--target $sp" in line)
+    assert "'tzdata>=2025.2'" in install_line and install_line.strip().endswith(" pip")
     assert "Validate IANA Kyiv timezone in isolated portable runtime" in workflow
     assert "V2_PORTABLE_KYIV_ZONEINFO_AND_EDITORIAL_PASS" in workflow
     assert r"ZoneInfo('Europe/Kyiv')" in workflow

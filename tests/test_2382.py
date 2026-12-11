@@ -53,7 +53,7 @@ def test_latest_complete_table_rendered_not_mixed():
     assert len(table.splitlines())==14
     assert '07:30' not in table and '2.1: 06:30' in table
     assert not schedule_issue(a,table)
-    assert not prepublish_quality_issues(REG,a,table)
+    assert "MONITORING_OPERATIONAL_UTILITY_244" in prepublish_quality_issues(REG,a,table)
     assert not non_overridable_quality_issues(REG,a,table)
 
 @pytest.mark.parametrize('copy',[

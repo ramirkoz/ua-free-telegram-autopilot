@@ -35,12 +35,19 @@ _ACTIVE = re.compile(r'(?iu)\b(?:оголошено|оголосил\w*|трив
 _RESULT = re.compile(r'(?iu)\b(?:загинул\w*|поранен\w*|травмован\w*|зруйнован\w*|пошкоджен\w*|ліквідован\w*|завершил\w*\s+(?:ремонт\w*|будівництв\w*|реконструкці\w*)|відремонтувал\w*)\b')
 
 def regional_reason(article, text=''):
+    from .regional_context_2410 import source_reason as context_reason, copy_issue as context_copy
+    if issue := (context_copy(article,text) if text else context_reason(article)): return issue
     title=str(field(article,'title')).strip()
     raw=str(field(article,'raw_text')).strip()
     # Use the source lead for durable context, but never let it exempt a live alert.
     source=title+'\n'+raw[:1000]
+    # Explicit electricity schedules are operational even when Telegram
+    # concatenates GPV with the first numbered group or omits "відключення".
+    from .editorial_integrity_2382 import operational_power_table_signal
+    if operational_power_table_signal(article): return 'MONITORING_OPERATIONAL_UTILITY_244'
     durable=bool(_DURABLE.search(source))
     result=bool(_RESULT.search(source))
+    consequential_energy = bool(re.search(r'(?iu)\b(?:МАГАТЕ|ЗАЕС|атомн\w*\s+станці\w*)\b',source) and re.search(r'(?iu)\b(?:переговор\w*|домов\w*|угод\w*|заяв\w*|місія|інспекц\w*|співпрац\w*)\b',source))
     for value in (title, raw[:700], str(text or '')[:500]):
         if not value: continue
         if _ALERT.search(value) or _ACTIVE.search(value): return 'MONITORING_OPERATIONAL_ALERT_244'
@@ -50,12 +57,14 @@ def regional_reason(article, text=''):
         if _DAILY_SCHEDULE.search(value) and not durable:
             return 'MONITORING_OPERATIONAL_UTILITY_244'
         if _UTILITY.search(value):
-            if _SCHEDULE.search(value) and not (durable and not _NOW.search(value)):
+            if _SCHEDULE.search(value) and not (consequential_energy or (durable and not _NOW.search(value))):
                 return 'MONITORING_OPERATIONAL_UTILITY_244'
-            if not (durable or result): return 'MONITORING_OPERATIONAL_UTILITY_244'
+            if not (durable or result or consequential_energy): return 'MONITORING_OPERATIONAL_UTILITY_244'
     return ''
 
 def source_reason(role, article):
+    from .editorial_policy_247 import source_reason as owner_247
+    if reason := owner_247(role, article): return reason
     if role=='regional': return regional_reason(article)
     title=str(field(article,'title'))
     # Concrete observed false positives, not publisher- or genre-wide exclusions.

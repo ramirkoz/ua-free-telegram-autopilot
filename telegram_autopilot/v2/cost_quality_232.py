@@ -88,11 +88,15 @@ def retry_instruction_2370(error: Exception) -> str:
     """One bounded class-specific correction, no new facts or discarded QA."""
     reason = str(error or '').casefold()
     if 'brief24_unverified_evidence' in reason:
-        hint = 'Скопіюй кожен evidence дослівно з поля source: неперервний уривок 12–320 символів, бажано короткий. Не перекладай і не перефразовуй докази. Не додавай факти, для яких немає цитати. Поверни весь валідний JSON.'
+        hint = 'Для evidence і lead_evidence поверни точний ID E0001 тощо з SOURCE або дослівний уривок 12–320 символів. Не вигадуй ID, не перекладай і не перефразовуй докази. Поверни весь валідний JSON.'
     elif 'brief24_date' in reason:
         hint = 'У event_signature.date поверни реальну точну дату події YYYY-MM-DD; якщо точний день не відомий, поверни порожній рядок. Не вигадуй день, не копіюй дату публікації. Повний JSON.'
     elif 'brief24_field_event_type' in reason or 'brief24_event_type' in reason:
         hint = 'Для регіонального publish обов’язково поверни event_type точно з наведеного списку та settled як JSON true/false. Не вигадуй типи.'
+    elif 'brief24_fact_list' in reason:
+        hint = 'supporting_facts та must_keep — обов’язкові JSON-масиви; [] якщо додаткових фактів немає. Кожен елемент має fact_uk і точний evidence ID або цитату. Не додавай непідтверджені факти.'
+    elif 'brief24_field_reason_uk' in reason:
+        hint = 'Поверни reason_uk як непорожній короткий український рядок з реальною причиною рішення, не пропускай поле. Повний JSON.'
     elif 'brief24_field_verdict' in reason or 'review24_' in reason:
         hint = 'Поверни повний JSON перевірки: verdict, checks з усіма п’ятьма булевими полями, reason_uk та issues. Не підмінюй оцінку теми перевіркою тексту. Для виправлення наведи точний уривок і джерельний доказ.'
     elif 'unterminated string' in reason or 'expecting value' in reason or 'expecting property name' in reason or 'expecting' in reason and 'delimiter' in reason:

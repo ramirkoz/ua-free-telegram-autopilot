@@ -28,6 +28,8 @@ def _unquoted(text):
 def copy_issue(article, text):
     # Narrow guard for a confirmed current anniversary omitted from historical
     # restoration coverage. Do not require arbitrary historical dates or reject genre.
+    from .editorial_policy_247 import copy_issue as copy_247
+    if issue := copy_247(text): return issue
     value = _unquoted(text)
     raw = str(field(article,'raw_text'))[:8000]
     title = str(field(article,'title'))
@@ -45,6 +47,8 @@ def copy_issue(article, text):
             lead = value.split('\n',1)[0][:240]
             if re.match(r'(?iu)^\s*(?:відновили|відреставрували|відреставровано|відновлено)\b', lead) and old.group(1) not in lead:
                 return 'EDITORIAL_HISTORICAL_LEAD_245'
+    if re.search(r'(?u)\b(?:перевірити|знайти|подивитися|переглянути|зареєструватися|прочитати|дізнатися)\s+(?:на|за|у|в)\s+(?:(?:Попросіть|Перевірте|Зверніться|Зазначте|Знайдіть|Обирайте|Збережіть|Поліція|Далі)\b|[.!?]|$)', value):
+        return 'EDITORIAL_DANGLING_URL_246'
     if _HOOK.search(value): return 'EDITORIAL_ARTIFICIAL_HOOK_245'
     return ''
 

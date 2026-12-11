@@ -40,7 +40,7 @@ def article(text: str) -> dict:
 ])
 def test_short_operational_threats_vetoed_before_ai(text):
     reason = hard_editorial_reject(channel(marker=False), article(text))
-    assert reason in {"MONITORING_LIVE_ALERT", "POSTFACTUM_ONLY: оперативний сигнал без підтвердженої завершеної події"}
+    assert reason in {"MONITORING_OPERATIONAL_ALERT_244", "MONITORING_LIVE_ALERT", "POSTFACTUM_ONLY: оперативний сигнал без підтвердженої завершеної події"}
 
 
 @pytest.mark.parametrize("text", [

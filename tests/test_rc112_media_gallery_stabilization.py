@@ -45,9 +45,9 @@ def test_rc112_gallery_outside_article_and_youtube_embed_are_preserved() -> None
     urls=[str(b.get("url") or "") for b in media]
     assert "https://cdn.example.com/banana-1.jpg" in urls
     assert "https://cdn.example.com/banana-2.jpg" in urls
-    assert "https://www.youtube.com/embed/AbCdEf12345" in urls
+    assert "https://www.youtube.com/watch?v=AbCdEf12345" in urls
     assert sum(1 for b in media if b.get("gallery")) >= 2
-    assert any(str(x).startswith("iframe|https://www.youtube.com/embed/AbCdEf12345") for x in out.media_urls)
+    assert any(str(x).startswith("iframe|https://www.youtube.com/watch?v=AbCdEf12345") for x in out.media_urls)
 
 
 def test_rc112_jsonld_article_image_list_is_kept() -> None:

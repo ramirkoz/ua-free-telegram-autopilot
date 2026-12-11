@@ -970,6 +970,8 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
     # Prefer the semantic <article> element.  Crucially, body media is extracted
     # independently from page-level OG metadata.  RC70 could publish a stale/unrelated
     # OG image when a publisher page exposed no body image, which is worse than no media.
+    from .article_scope_246 import isolate
+    html, scoped_246 = isolate(html, base_url)
     article_parser = _parse_scope(html, base_url, include_main=False)
     # Recover galleries whose only structural signal is a visible VIEW GALLERY
     # control. These candidates are still subjected to normal hard-noise and binary
@@ -1162,6 +1164,16 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
     # on uploadable-media extraction or selecting unrelated page recommendations.
     from .video_links import scoped_video_links
     video_links = scoped_video_links({"blocks": blocks})
+    if not video_links and not parser.featured_video:
+        from .browser_media_249 import discover_in_html
+        from .video_recovery_2381 import central_video_signal
+        if central_video_signal(title,text):
+            try:
+                player,reason=discover_in_html(html,base_url,title)
+                if player:
+                    blocks.append({"type":"media","kind":"iframe","url":player,"alt":title,"context":title,"caption":"","position":0.1,"index":max([int(b.get("index") or 0) for b in blocks]+[0])+1,"video_provenance":"article_iframe"})
+                    video_links=[player]
+            except (ImportError,ValueError,RecursionError):pass
     if parser.featured_video:
         try:
             featured_kind, featured_url = parser.featured_video.split("|", 1)
@@ -1175,6 +1187,7 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
 
     layout_json = json.dumps({
         "version": 8,
+        "dom_scope_246": scoped_246,
         "video_links": video_links[:10],
         "video_embed_count": len(video_links),
         "featured": selected_featured,

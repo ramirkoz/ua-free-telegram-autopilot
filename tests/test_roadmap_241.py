@@ -32,16 +32,15 @@ def regional(tmp_path,aid):
     return store,store.get_channel(3),store.get_article(id_)
 
 @pytest.mark.parametrize('aid,kind',[(132278,'utility_outage'),(132293,'transport_change'),(132224,'transport_change'),(131969,'utility_schedule'),(132223,'utility_schedule'),(132233,'utility_schedule'),(132275,'utility_schedule')])
-def test_service_real_source_to_ready_without_ai(tmp_path,aid,kind):
+def test_operational_service_real_source_rejected_without_ai(tmp_path,aid,kind):
     store,ch,a=regional(tmp_path,aid)
-    result=render_service(ch,a);assert result and result.kind==kind
-    assert not prepublish_quality_issues(ch,a,result.text)
-    assert not non_overridable_quality_issues(ch,a,result.text)
-    gateway=Mock();gateway.run.side_effect=AssertionError('service must not call AI')
+    assert render_service(ch,a) is None
+    reason='MONITORING_OPERATIONAL_TRAFFIC_244' if kind=='transport_change' else 'MONITORING_OPERATIONAL_UTILITY_244'
+    assert reason in prepublish_quality_issues(ch,a,F[aid]['final_text'] or a['raw_text'])
+    gateway=Mock();gateway.run.side_effect=AssertionError('operational status must not call AI')
     out=EditorialEngine(store,gateway).process_article(a['id'])
-    assert out.decision==Decision.PUBLISH,out.reason
-    assert store.get_article(a['id'])['stage']=='READY'
-    assert p.acceptance(store,ch,a,out.final_text)
+    assert out.decision==Decision.REJECT and out.reason==reason
+    assert store.get_article(a['id'])['stage']!='READY'
     gateway.run.assert_not_called()
 
 def test_missing_service_facts_not_rendered(tmp_path):

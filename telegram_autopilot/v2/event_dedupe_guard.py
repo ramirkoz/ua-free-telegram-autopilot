@@ -497,8 +497,8 @@ def event_fingerprint_same_event(
     # Two independently confirmed daily digests with different report dates,
     # victim counts or strike totals must not be collapsed by the generic
     # topic/semantic fallback. The absence of equivalence is meaningful here.
-    from .regional_daily_event_231 import regional_daily_facts
-    if regional_daily_facts(current) and regional_daily_facts(candidate):
+    from .regional_daily_event_231 import regional_daily_facts, daily_signature_2411
+    if (regional_daily_facts(current) and regional_daily_facts(candidate)) or (daily_signature_2411(current) and daily_signature_2411(candidate)):
         return False, "2.2.31 distinct or unverified regional daily reports"
 
     # 2.2.10: civic site + action + stage can identify one local event across
@@ -994,6 +994,14 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
             match = find_committed_duplicate(self.store, current)
             if match:
                 return DedupeResult("DUPLICATE", match[0], match[1])
+        if channel is not None and channel.mode == ChannelMode.MONITORING:
+            from .regional_daily_event_231 import daily_signature_2411, aggregate_relation_2410
+            if daily_signature_2411(current):
+                from .editorial_live_2339 import recent_committed_daily_duplicate_2411
+                prior = recent_committed_daily_duplicate_2411(self.store, channel_id, article_id, current,
+                    window_hours=int(channel.published_dedupe_window_hours))
+                if prior:
+                    return DedupeResult("DUPLICATE",prior,"2.4.11 source-owned committed daily aggregate")
         # 2.2.25: confirmed source-grounded event memory precedes broad
         # similarity; a material count update must not be hidden by dedupe.
         try:
@@ -1108,8 +1116,8 @@ class EventFingerprintDedupeEngine(SemanticDedupeEngine):
                 )
             # Fail open for distinct dated regional reports: generic similarity
             # must not overrule concrete source-owned day/count differences.
-            from .regional_daily_event_231 import regional_daily_facts
-            if regional_daily_facts(current) and regional_daily_facts(candidate):
+            from .regional_daily_event_231 import regional_daily_facts, daily_signature_2411
+            if (regional_daily_facts(current) and regional_daily_facts(candidate)) or (daily_signature_2411(current) and daily_signature_2411(candidate)):
                 continue
             same, match_reason = event_fingerprint_same_event(
                 current, candidate,
