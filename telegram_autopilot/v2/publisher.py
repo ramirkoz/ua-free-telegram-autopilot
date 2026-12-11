@@ -1593,6 +1593,18 @@ class Publisher:
 
         if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
+        # Independent review of actual upload bytes after every fallback and
+        # visual/binary dedupe. Exact Telegram message ownership is separate.
+        if bundle.source_kind == "web" and channel.mode == ChannelMode.EDITORIAL:
+            from .media_vision_2412 import review_prepared
+            vision = review_prepared(self.store, channel, article, prepared)
+            event("media", "2412 final web visual gate", channel_id=channel_id,
+                  article_id=article_id, state=vision, prepared_media_count=len(prepared))
+            if vision != "PASS":
+                self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                    error_code=vision, detail="Actual web media visual relevance unverified",
+                    retry_seconds=600 if vision == "VISION_BUSY" else 1800, count_attempt=False)
+                return vision
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)
         media_ids = [str(x) for x in delivery.get("media_message_ids", []) if str(x).strip()] if delivery else []
