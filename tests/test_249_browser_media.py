@@ -55,7 +55,7 @@ def channel():return ChannelConfig(2,'ПРОДАНО!','',editorial_runtime_prof
 
 def test_real_gate_browser_to_bundle():
  a=article(); c=channel(); b=MediaBundle(())
- with patch('telegram_autopilot.collector.hydrate_article_page',return_value=SimpleNamespace(title=TITLE,article_layout_json='{}',media_urls=[])),patch('telegram_autopilot.v2.editorial_pipeline_24.requires_central_video',return_value=True),patch('telegram_autopilot.browser_media_249.discover',return_value=(PLAYER,'FOUND')),patch('telegram_autopilot.media_pipeline._youtube_preview',return_value=None):
+ with patch('telegram_autopilot.collector.hydrate_article_page',return_value=SimpleNamespace(title=TITLE,article_layout_json='{}',media_urls=[])),patch('telegram_autopilot.v2.editorial_pipeline_24.requires_central_video',return_value=True),patch('telegram_autopilot.browser_media_249.discover',return_value=(PLAYER,'FOUND')),patch('telegram_autopilot.player_integrity_2412.check_player',return_value=("Steve Buscemi World of Tanks Christmas film","PASS")),patch('telegram_autopilot.media_pipeline._youtube_preview',return_value=None):
   out=Publisher(object())._recover_expected_video_2374(c,a,URL,b,set());assert out.items==(MediaItem('video',PLAYER),),out
   # Recurrent asset exclusion is still active.
   assert not Publisher(object())._recover_expected_video_2374(c,a,URL,b,{PLAYER}).count
@@ -69,7 +69,7 @@ def test_no_identity_bypass():
 @pytest.mark.parametrize('ok',[True,False])
 def test_prewriter_uses_real_recovery(ok):
  a=article();c=channel(); b=MediaBundle(())
- with patch('telegram_autopilot.collector.hydrate_article_page',return_value=SimpleNamespace(title=TITLE,article_layout_json='{}',media_urls=[])),patch('telegram_autopilot.v2.editorial_pipeline_24.requires_central_video',return_value=True),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.browser_media_249.discover',return_value=(PLAYER,'FOUND')),patch('telegram_autopilot.media_pipeline._youtube_preview',return_value=None),patch.object(Publisher,'_recover_missing_source_media',return_value=(a,b,'no_source_media')),patch('telegram_autopilot.media_engine_246.download_player',return_value=b'video',side_effect=None if ok else MediaEngineError('DOWNLOAD_FAILED')) as dl:
+ with patch('telegram_autopilot.collector.hydrate_article_page',return_value=SimpleNamespace(title=TITLE,article_layout_json='{}',media_urls=[])),patch('telegram_autopilot.v2.editorial_pipeline_24.requires_central_video',return_value=True),patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=True),patch('telegram_autopilot.browser_media_249.discover',return_value=(PLAYER,'FOUND')),patch('telegram_autopilot.player_integrity_2412.check_player',return_value=("Steve Buscemi World of Tanks Christmas film","PASS")),patch('telegram_autopilot.media_pipeline._youtube_preview',return_value=None),patch.object(Publisher,'_recover_missing_source_media',return_value=(a,b,'no_source_media')),patch('telegram_autopilot.media_engine_246.download_player',return_value=b'video',side_effect=None if ok else MediaEngineError('DOWNLOAD_FAILED')) as dl:
   if ok:assert ensure_media_for_editorial_writer(object(),c,a)==a
   else:
    with pytest.raises(MediaPreflightPending):ensure_media_for_editorial_writer(object(),c,a)

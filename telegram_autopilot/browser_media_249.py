@@ -49,7 +49,8 @@ def _same_page(a,b):
     return bool(x and x==y)
 
 def discover_in_html(html, url, title, *, final_url=None):
-    """Require exact headline, exact URL and one non-noise embedded player.
+    """Discover a candidate using exact headline, URL and one non-noise player.
+    FOUND means candidate only, never proof of relevance or upload permission.
     Structured lazy widget URLs/IDs count, ordinary unrelated links do not.
     """
     if not title or not html or len(html)>_MAX_HTML or not _same_page(url,final_url or url):return '', 'IDENTITY_MISMATCH'

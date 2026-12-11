@@ -50,7 +50,12 @@ def ensure_media_for_editorial_writer(store: Any, channel: Any, article: Any) ->
             player=canonical_video_url(x.url)
             if not player: return True  # existing direct-file validation still required at publish
             if player not in attempted_players:
-                try: download_player(player); attempted_players[player]=True
+                try:
+                    from ..player_integrity_2412 import check_player
+                    _, verdict = check_player(player, title)
+                    event('media','2412 prewriter player semantic gate',article_id=int(article['id']),state=verdict)
+                    if verdict != 'PASS': raise MediaEngineError(verdict)
+                    download_player(player); attempted_players[player]=True
                 except MediaEngineError as exc:
                     attempted_players[player]=False
                     import re

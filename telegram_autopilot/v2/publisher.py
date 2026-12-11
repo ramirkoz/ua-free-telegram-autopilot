@@ -356,10 +356,14 @@ class Publisher:
                 event("media","249 browser player discovery",article_id=int(article["id"]),state=reason,player_found=bool(player))
                 if not player or canonical_video_url(player)!=player:return bundle
                 if any(media_identity('video',u)==media_identity('video',player) for u in (excluded_urls or ())):return bundle
-                # Use a single source-bound media block; existing semantic gate
-                # and canonical player selection remain authoritative.
+                # Page placement proves discovery, not relevance. Only the
+                # provider's independently retrieved video title may be evidence.
+                from ..player_integrity_2412 import check_player
+                media_title, verdict = check_player(player, _v(article,"title"))
+                event("media","2412 browser player semantic gate",article_id=int(article["id"]),state=verdict)
+                if verdict != "PASS": return bundle
                 copy=dict(article)
-                copy.update(article_layout_json=json.dumps({"blocks":[{"type":"media","kind":"iframe","url":player,"alt":_v(article,"title"),"context":_v(article,"title"),"position":0.1,"index":1,"video_provenance":"article_iframe"}],"video_links":[player],"video_embed_count":1}),media_json="[]")
+                copy.update(article_layout_json=json.dumps({"blocks":[{"type":"media","kind":"iframe","url":player,"alt":media_title,"position":0.1,"index":1,"video_provenance":"article_iframe"}],"video_links":[player],"video_embed_count":1}),media_json="[]")
                 recovered=build_publication_media_bundle(channel,copy,excluded_urls=excluded_urls)
                 if not recovered.media_validation_error and recovered.items==(MediaItem('video',player),):
                     event("media","249 exact-page browser player recovered",article_id=int(article["id"]),mode="playwright")
@@ -1339,6 +1343,26 @@ class Publisher:
                 else:
                     checked_media.append(item)
             prepared = checked_media
+        # Independent final gate applies to every external canonical player,
+        # including inherited READY, not just Playwright-recovered candidates.
+        # A Telegram exact-message attachment uses its separate provenance.
+        if bundle.source_kind != "telegram":
+            from ..player_integrity_2412 import check_prepared_player
+            from ..video_links import canonical_video_url
+            from .editorial_core_24 import field
+            for item in prepared:
+                if item.kind != "video" or not canonical_video_url(item.source_url):
+                    continue
+                verdict = check_prepared_player(item, str(field(article, "title")))
+                event("media", "2412 final external player integrity", channel_id=channel_id,
+                      article_id=article_id, state=verdict)
+                if verdict != "PASS":
+                    self.store.publication_backoff(
+                        article_id, blocked_by=BlockedBy.MEDIA, error_code=verdict,
+                        detail="Independent player evidence or prepared bytes unverified",
+                        retry_seconds=1800, count_attempt=False,
+                    )
+                    return verdict
         # A direct video failing before ANY send may degrade only to independently
         # validated story art, not to an unrelated poster. Preserve verified footer.
         if (channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram"
