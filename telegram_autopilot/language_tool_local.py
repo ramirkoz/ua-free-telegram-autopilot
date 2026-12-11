@@ -50,6 +50,8 @@ class LanguageToolEditResult:
     text: str
     changes: int
     details: tuple[str, ...] = ()
+    checked: bool = False
+    failure_code: str = ""
 
 
 def languagetool_status() -> dict[str, object]:
@@ -534,7 +536,7 @@ def _start_server(java: Path, jar: Path, callback: Callable[[str, str], None] | 
             pass
 
 
-def ensure_languagetool(callback: Callable[[str, str], None] | None = None) -> bool:
+def ensure_languagetool(callback: Callable[[str, str], None] | None = None, *, installed_only: bool = False) -> bool:
     """Ensure a private local LanguageTool server is available.
 
     Installation is portable: LanguageTool and, if needed, Temurin JRE 17 are
@@ -558,9 +560,11 @@ def ensure_languagetool(callback: Callable[[str, str], None] | None = None) -> b
         try:
             java = _bundled_java() or _system_java()
             if not java:
+                if installed_only: return False
                 java = _install_java(callback)
             jar = _find_server_jar()
             if not jar:
+                if installed_only: return False
                 jar = _install_languagetool(callback)
             if not _start_server(java, jar, callback):
                 raise RuntimeError("LanguageTool встановлено, але локальний сервер не запустився")
@@ -572,16 +576,17 @@ def ensure_languagetool(callback: Callable[[str, str], None] | None = None) -> b
             return False
 
 
-def _ensure_worker(callback: Callable[[str, str], None] | None) -> None:
+def _ensure_worker(callback: Callable[[str, str], None] | None, installed_only: bool = False) -> None:
     global _INSTALL_THREAD
     try:
-        ensure_languagetool(callback)
+        if installed_only: ensure_languagetool(callback, installed_only=True)
+        else: ensure_languagetool(callback)
     finally:
         with _INSTALL_LOCK:
             _INSTALL_THREAD = None
 
 
-def ensure_languagetool_async(callback: Callable[[str, str], None] | None = None) -> bool:
+def ensure_languagetool_async(callback: Callable[[str, str], None] | None = None, *, installed_only: bool = False) -> bool:
     """Start a non-blocking installation/startup check; return current readiness."""
     global _INSTALL_THREAD
     global _NEXT_INSTALL_AT
@@ -603,7 +608,7 @@ def ensure_languagetool_async(callback: Callable[[str, str], None] | None = None
             return False
         _INSTALL_THREAD = threading.Thread(
             target=_ensure_worker,
-            args=(callback,),
+            args=(callback, installed_only),
             name="LanguageToolInstaller",
             daemon=True,
         )
@@ -613,7 +618,7 @@ def ensure_languagetool_async(callback: Callable[[str, str], None] | None = None
 
 def apply_local_languagetool_detailed(
     value: str, *, timeout: float = 3.0, max_changes: int = 12, require_ready: bool = False,
-    source_text: str = "",
+    source_text: str = "", allow_install: bool = True,
 ) -> LanguageToolEditResult:
     """Apply conservative local LanguageTool suggestions and report the edits.
 
@@ -626,19 +631,20 @@ def apply_local_languagetool_detailed(
     if os.environ.get("UA_FREE_DISABLE_LANGUAGETOOL") == "1":
         if require_ready and os.environ.get("UA_FREE_ALLOW_WITHOUT_LANGUAGETOOL") != "1":
             raise LanguageToolUnavailable("LanguageTool вимкнений змінною UA_FREE_DISABLE_LANGUAGETOOL.")
-        return LanguageToolEditResult(text, 0, ())
+        return LanguageToolEditResult(text, 0, (), failure_code="DISABLED")
     url = _endpoint()
     if not url.startswith(("http://127.0.0.1", "http://localhost")) and not os.environ.get("UA_FREE_LANGUAGETOOL_URL"):
         if require_ready:
             raise LanguageToolUnavailable("LanguageTool має працювати локально або через явно заданий UA_FREE_LANGUAGETOOL_URL.")
         return LanguageToolEditResult(text, 0, ())
     if not _probe_server(timeout=max(_LT_HEALTH_TIMEOUT, float(timeout))):
-        ensure_languagetool_async()
+        if allow_install: ensure_languagetool_async()
+        elif _find_server_jar(): ensure_languagetool_async(installed_only=True)
         if require_ready and os.environ.get("UA_FREE_ALLOW_WITHOUT_LANGUAGETOOL") != "1":
             raise LanguageToolUnavailable(
                 "LanguageTool ще не готовий. Автовстановлення/запуск триває; публікацію відкладено, щоб не випустити неперевірений український текст."
             )
-        return LanguageToolEditResult(text, 0, ())
+        return LanguageToolEditResult(text, 0, (), failure_code="SERVER_NOT_READY" if _find_server_jar() else "NOT_INSTALLED")
     payload = urllib.parse.urlencode({"language": "uk-UA", "text": text}).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -650,12 +656,15 @@ def apply_local_languagetool_detailed(
         with urllib.request.urlopen(req, timeout=max(0.2, float(timeout))) as response:
             raw = response.read(512_000)
         data = json.loads(raw.decode("utf-8", errors="replace"))
+        if not isinstance(data, dict) or not isinstance(data.get("matches"), list):
+            raise ValueError("Invalid LanguageTool response")
     except Exception as exc:
         _record_check(0, (), error=str(exc))
-        ensure_languagetool_async()
+        if allow_install: ensure_languagetool_async()
+        elif _find_server_jar(): ensure_languagetool_async(installed_only=True)
         if require_ready and os.environ.get("UA_FREE_ALLOW_WITHOUT_LANGUAGETOOL") != "1":
             raise LanguageToolUnavailable(f"LanguageTool перестав відповідати: {exc}") from exc
-        return LanguageToolEditResult(text, 0, ())
+        return LanguageToolEditResult(text, 0, (), failure_code="CHECK_TIMEOUT" if isinstance(exc, TimeoutError) else "CHECK_FAILED")
 
     edits: list[tuple[int, int, str]] = []
     for match in list(data.get("matches") or []):
@@ -690,7 +699,7 @@ def apply_local_languagetool_detailed(
 
     if not edits:
         _record_check(0, ())
-        return LanguageToolEditResult(text, 0, ())
+        return LanguageToolEditResult(text, 0, (), True)
     out = text
     applied = 0
     details: list[str] = []
@@ -706,7 +715,7 @@ def apply_local_languagetool_detailed(
             details.append(f"{old} → {replacement}")
     result_details = tuple(details)
     _record_check(applied, result_details)
-    return LanguageToolEditResult(out.strip(), applied, result_details)
+    return LanguageToolEditResult(out.strip(), applied, result_details, True)
 
 
 def apply_local_languagetool(

@@ -27,11 +27,11 @@ def canonical_video_url(url: str) -> str:
             video_id = parse_qs(p.query).get("v", [""])[0]
     elif host in {"youtu.be", "www.youtu.be"}:
         video_id = path.split("/")[0]
-    if video_id and len(video_id) == 11 and all(c.isalnum() or c in "_-" for c in video_id):
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         return f"https://www.youtube.com/watch?v={video_id}"
     if host in {"player.vimeo.com", "vimeo.com", "www.vimeo.com"}:
         parts = path.split("/")
-        ident = parts[-1] if parts else ""
+        ident = parts[0] if len(parts)==1 else parts[1] if len(parts)==2 and parts[0]=='video' else ""
         if ident.isdigit() and len(ident) <= 20:
             return f"https://vimeo.com/{ident}"
     if host in {"www.tiktok.com", "tiktok.com", "m.tiktok.com"}:

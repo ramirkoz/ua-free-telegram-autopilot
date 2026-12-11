@@ -36,7 +36,9 @@ def test_reader_and_local_rumors_still_rejected():
         "За словами очевидців, на вулиці помітили незвичайну ситуацію.",
         "Мешканці кажуть, що в районі перекрили дорогу.",
     ):
-        assert hard_editorial_reject(_channel(), _item("ЗаБор Запоріжжя", content)) == "MONITORING_READER_RUMOR_NOT_OFFICIAL"
+        reason=hard_editorial_reject(_channel(), _item("ЗаБор Запоріжжя", content))
+        expected="MONITORING_OPERATIONAL_TRAFFIC_244" if "перекрили дорогу" in content else "MONITORING_READER_RUMOR_NOT_OFFICIAL"
+        assert reason == expected
 
 
 def test_independently_confirmed_local_reports_can_be_assessed():

@@ -39,7 +39,7 @@ def test_short_traffic_source_not_dropped_for_length():
     )
     item = article(source)
     assert monitoring_short_material_reason_2352(regional(), item) == ""
-    assert hard_editorial_reject(regional(), item) == "MONITORING_TRANSIENT_TRAFFIC_2368"
+    assert hard_editorial_reject(regional(), item) == "MONITORING_OPERATIONAL_TRAFFIC_244"
     assert hard_editorial_reject(regional(), item, "Говорять про відновлення руху.") != "MONITORING_SHORT_SOURCE_DROP_2352"
 
 

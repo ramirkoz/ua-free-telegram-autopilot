@@ -358,8 +358,11 @@ def openai_compatible_chat(
     json_mode: bool = False,
     exact_model: bool = False,
     single_request: bool = False,
+    image_jpeg: bytes | None = None,
 ) -> ProviderReply:
     name = str(provider or "").casefold()
+    if image_jpeg is not None and (name != "openrouter" or not 0 < len(image_jpeg) <= 750_000 or not single_request or json_mode):
+        raise ProviderAPIError("Invalid bounded vision request", kind="configuration")
     if name == "nvidia":
         url = "https://integrate.api.nvidia.com/v1/chat/completions"
     elif name == "groq":
@@ -400,6 +403,12 @@ def openai_compatible_chat(
                     {"role": "user", "content": str(prompt)},
                 ]
 
+            if image_jpeg is not None:
+                import base64
+                messages[-1]["content"] = [
+                    {"type": "text", "text": str(prompt)},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image_jpeg).decode("ascii")}},
+                ]
             active_budget = budget
             if json_mode:
                 # Editorial gates use small logical outputs, but several providers
@@ -421,6 +430,9 @@ def openai_compatible_chat(
 
             if name == "openrouter":
                 payload["usage"] = {"include": True}
+                if image_jpeg is not None:
+                    # No unpriced model fallback; require image payload support.
+                    payload["provider"] = {"allow_fallbacks": False, "require_parameters": True}
                 if json_mode:
                     payload["response_format"] = {"type": "json_object"}
             if name == "groq":

@@ -48,6 +48,9 @@ def media_identity(kind: str, url: str) -> str:
     """
     raw_kind = str(kind or "image").strip().casefold()
     raw_url = str(url or "").strip()
+    if raw_kind in {"video", "iframe"}:
+        from .video_links import canonical_video_url
+        if player := canonical_video_url(raw_url): return f"{raw_kind}|{player}"
     try:
         parts = urlsplit(raw_url)
     except ValueError:
@@ -59,7 +62,7 @@ def media_identity(kind: str, url: str) -> str:
     path = re.sub(r"-(?:\d{2,5})x(?:\d{2,5})(?=\.[a-z0-9]{2,6}$)", "", path)
     path = re.sub(r"[_-](?:w|width|h|height)[_-]?\d{2,5}(?=\.[a-z0-9]{2,6}$)", "", path)
 
-    semantic_keys = {"id", "file", "photo", "video", "media", "url", "src"}
+    semantic_keys = {"id", "file", "photo", "video", "media", "url", "src", "v"}
     semantic: list[tuple[str, str]] = []
     try:
         for key, value in parse_qsl(parts.query, keep_blank_values=False):
@@ -100,6 +103,9 @@ def canonical_asset_key(url: str) -> str:
     ``/2026/10/photo.jpg`` remain different assets.
     """
     raw = str(url or "").strip()
+    from .video_links import canonical_video_url
+    player = canonical_video_url(raw)
+    if player: return "player:" + player
     try:
         parts = urlsplit(raw)
     except ValueError:

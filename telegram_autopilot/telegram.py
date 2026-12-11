@@ -465,6 +465,16 @@ def prepare_telegram_media(media_value: str, *, timeout: float = 35.0, index: in
     kind, url = parsed
     if kind not in {"image", "video"}:
         raise TelegramError("Непідтримуваний тип медіа.", retryable=False, media_rejected=True)
+    if kind == 'video':
+        from .video_links import canonical_video_url
+        player = canonical_video_url(url)
+        if player:
+            from .media_engine_246 import download_player, MediaEngineError
+            try:
+                data=download_player(player)
+            except MediaEngineError as exc:
+                raise TelegramError(str(exc), retryable=True, media_rejected=True) from exc
+            return PreparedTelegramMedia(kind='video',source_url=url,filename='source-video.mp4',mime_type='video/mp4',data=data,digest=hashlib.sha256(data).hexdigest())
     max_bytes = 9_500_000 if kind == "image" else 45_000_000
     try:
         response = fetch_url(

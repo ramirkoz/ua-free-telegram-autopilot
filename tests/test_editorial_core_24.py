@@ -27,7 +27,7 @@ C=ChannelConfig(3,'ГРОМАДИ','@test',mode=ChannelMode.MONITORING,
 def test_owner_choices_single_registry():
     creative=lane_policy('creative'); regional=lane_policy('regional')
     assert all(word in creative for word in ('Сонік','Каррі','Tesla','Porsche','BEAMS PLUS'))
-    assert all(word in regional for word in ('виставок','культурних','підприємців','без часу'))
+    assert all(word in regional for word in ('виставок','культурних','підприємців','хвилинний стан заторів'))
     assert 'Restoration' in lane_policy('science') and 'SlutWalk' in lane_policy('science')
     assert all(len(lane_policy(x))<1200 for x in ('creative','science','regional'))
 
@@ -40,20 +40,18 @@ def test_source_cleaner_removes_real_navigation_without_mutating_evidence():
     assert 'Fashion' not in build_source_fact_card(R[132205]).text
     assert clean_source('A genuine title\nFashion\nFootwear\nThese are the two research categories.')=='A genuine title\nFashion\nFootwear\nThese are the two research categories.'
 
-def test_exact_schedule_no_paid_selection_or_writer(monkeypatch):
+def test_exact_schedule_parser_retained_but_publication_vetoed(monkeypatch):
     a=R[132275]; body=exact_table(a)
-    assert body and verified_schedule_body(C,a,body)
+    assert body and not verified_schedule_body(C,a,body)
     assert not verified_schedule_body(C,a,body.replace('05:30','05:31',1))
     assert not verified_schedule_body(C,dict(a,raw_text=a['raw_text'].replace('6.2:','6.1:')),body)
-    assert not prepublish_quality_issues(C,a,body)
+    assert "MONITORING_OPERATIONAL_UTILITY_244" in prepublish_quality_issues(C,a,body)
     assert not non_overridable_quality_issues(C,a,body)
     # Fixed historic fixture, not an attempt to replay a live expired schedule.
     monkeypatch.setattr('telegram_autopilot.v2.residual_2373.expired_outage_schedule',lambda a: '')
     eng=EditorialEngine.__new__(EditorialEngine);eng.gateway=Mock();eng.store=Mock();eng.learning=Mock()
     selection=eng.select(C,a)
-    assert selection.decision==Decision.PUBLISH and selection.model=='exact_table'
-    written=eng.write(C,a,selection)
-    assert written.final_text==body
+    assert selection.decision==Decision.REJECT and selection.reason=="MONITORING_OPERATIONAL_UTILITY_244"
     eng.gateway.run.assert_not_called()
 
 def test_blocked_duplicate_cannot_swallow_alternate_source():

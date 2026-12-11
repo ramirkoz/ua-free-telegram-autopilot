@@ -21,6 +21,9 @@ class OpenRouterModel:
     context_length: int
     quality: int
     free: bool
+    image_input: bool = False
+    image_price: float = math.inf
+    request_price: float = math.inf
 
     @property
     def blended_price_million(self) -> float:
@@ -113,6 +116,9 @@ def _parse(payload: object) -> tuple[OpenRouterModel, ...]:
             context_length=context,
             quality=_quality_hint(model_id, name),
             free=prompt == 0.0 and completion == 0.0,
+            image_input=isinstance(architecture.get("input_modalities"), list) and "image" in architecture["input_modalities"],
+            image_price=_price(pricing.get("image")),
+            request_price=_price(pricing.get("request")),
         ))
     if not rows:
         raise RuntimeError("OpenRouter не повернув придатних текстових моделей.")
@@ -133,6 +139,9 @@ def _load_cache() -> tuple[OpenRouterModel, ...]:
             context_length=int(row.get("context_length") or 0),
             quality=_quality_hint(str(row["id"]), str(row.get("name") or row["id"])),
             free=bool(row.get("free", False)),
+            image_input=bool(row.get("image_input", False)),
+            image_price=_price(row.get("image_price")),
+            request_price=_price(row.get("request_price")),
         ) for row in rows if isinstance(row, dict) and _chat_compatible_id(str(row.get("id") or "")))
     except Exception:
         return ()
@@ -147,6 +156,9 @@ def _save_cache(rows: tuple[OpenRouterModel, ...]) -> None:
             "completion_price": row.completion_price,
             "context_length": row.context_length,
             "free": row.free,
+            "image_input": row.image_input,
+            "image_price": row.image_price if math.isfinite(row.image_price) else None,
+            "request_price": row.request_price if math.isfinite(row.request_price) else None,
         }
         for row in rows
     ]}

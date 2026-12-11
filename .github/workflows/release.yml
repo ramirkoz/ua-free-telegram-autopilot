@@ -127,11 +127,16 @@ jobs:
           # 2.3.50: Python on Windows ships without IANA timezone data. The
           # portable --target environment is distinct from CI Python; install
           # tzdata into the actual isolated runtime, not only requirements.txt.
-          python -m pip install --disable-pip-version-check --no-compile --target $sp 'cryptography>=42,<47' 'Telethon>=1.36,<2' 'Pillow>=11.3,<13' 'tzdata>=2025.2' pip
+          python -m pip install --disable-pip-version-check --no-compile --target $sp 'cryptography>=42,<47' 'Telethon>=1.36,<2' 'Pillow>=11.3,<13' 'tzdata>=2025.2' 'beautifulsoup4==4.14.3' 'soupsieve==2.8.4' 'typing-extensions==4.16.0' pip
           if ($LASTEXITCODE -ne 0) { throw 'portable runtime dependency install failed' }
 
           Copy-Item telegram_autopilot -Destination $stage -Recurse -Force
-          Copy-Item app_v2.py,VERSION.txt,PUBLIC_VERSION.txt,V2_VERSION.txt,README.md,$env:NOTES -Destination $stage -Force
+          Copy-Item app_v2.py,VERSION.txt,PUBLIC_VERSION.txt,V2_VERSION.txt -Destination $stage -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Tools\MediaEngine') | Out-Null
+          Copy-Item Tools/MediaEngine/Install.cmd,Tools/MediaEngine/Install_Browser.cmd -Destination (Join-Path $stage 'Tools\MediaEngine') -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Tools\EditorialEngine') | Out-Null
+          Copy-Item Tools/EditorialEngine/Install_LanguageTool.cmd -Destination (Join-Path $stage 'Tools\EditorialEngine') -Force
+          if (@(Get-ChildItem $stage -File -Filter '*.md').Count -ne 0) { throw 'Markdown documentation must stay in source, not Portable root' }
           Get-ChildItem (Join-Path $stage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue | Remove-Item -Force
           Get-ChildItem $stage -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           Get-ChildItem $stage -File -Recurse -Filter '*.pyc' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -251,6 +256,7 @@ jobs:
           Логи: Data\logs\v2
           Codex 0.156.1 НЕ роздуває базовий portable: при першому запуску він автоматично встановлюється окремо у Tools\Codex.
           Для першого встановлення Codex потрібен інтернет; системний Python не потрібен.
+          Для відео один раз запустіть Tools\MediaEngine\Install.cmd (інтернет, 1 ГБ вільного місця); зберігайте Tools і Data під час оновлення.
           "@ | Set-Content (Join-Path $stage 'README_V2.txt') -Encoding utf8
           New-Item -ItemType File -Force -Path (Join-Path $stage 'portable.flag') | Out-Null
 
@@ -406,7 +412,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $sourceStage | Out-Null
           Copy-Item telegram_autopilot -Destination $sourceStage -Recurse -Force
           Get-ChildItem (Join-Path $sourceStage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue | Remove-Item -Force
-          foreach($item in @('.github','tests','app_v2.py','pyproject.toml','requirements.txt','requirements-test.txt','README.md','VERSION.txt','PUBLIC_VERSION.txt','V2_VERSION.txt',$env:NOTES)) {
+          foreach($item in @('.github','tests','app_v2.py','pyproject.toml','requirements.txt','requirements-test.txt','README.md','README_V2.txt','Tools','VERSION.txt','PUBLIC_VERSION.txt','V2_VERSION.txt',$env:NOTES)) {
             if(Test-Path $item){ Copy-Item $item -Destination $sourceStage -Recurse -Force }
           }
           Get-ChildItem $sourceStage -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

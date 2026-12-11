@@ -75,6 +75,12 @@ def relative_table_2386(row):
     return f'{d.day} {month}',rows
 
 
+def operational_power_table_signal(row):
+    """Explicit numbered power-outage table, even when Telegram joined its rows."""
+    raw=field(row,'raw_text')
+    return bool(_POWER.search(raw) and len(set(_GROUP.findall(restore_joined_schedule_rows(raw)))) >= 3)
+
+
 def table_contract(row):
     relative=relative_table_2386(row)
     if relative[1]:return relative

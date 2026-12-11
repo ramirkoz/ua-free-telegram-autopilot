@@ -43,13 +43,11 @@ def test_111168_5714_other_channels_pinned_schedule_is_not_news():
         source_url="https://t.me/informzp1/89510",
         article_layout_json="{}",
     )
-    assert hard_editorial_reject(channel(), item) == (
-        "MONITORING_DONOR_PINNED_SCHEDULE_NOT_NEWS_2351"
-    )
+    assert hard_editorial_reject(channel(), item) == "MONITORING_OPERATIONAL_UTILITY_244"
     # A model/READY imported from before upgrade cannot bypass this source veto.
     assert hard_editorial_reject(
         channel(), item, "Графік доступний у шапці іншого каналу."
-    ) == "MONITORING_DONOR_PINNED_SCHEDULE_NOT_NEWS_2351"
+    ) == "MONITORING_OPERATIONAL_UTILITY_244"
 
 
 def test_genuine_schedule_remains_eligible_even_with_channel_reference():

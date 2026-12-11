@@ -10,8 +10,11 @@ def video_has_story_proof(item, title: str, article_text: str) -> bool:
     title_hits, body_hits, _ = _semantic_media_evidence(item, title=title, article_text=article_text)
     # Explicit source-owned video + specific description. A generic video word
     # in the article or a gallery flag alone is never proof.
+    from .video_links import canonical_video_url
+    if item.kind == "iframe" and not canonical_video_url(item.url): return False
     if item.linked_page_url and not (item.schema_verified or item.featured):
-        return False
+        # Only a link back to the exact player is not a foreign article card.
+        if item.kind != "iframe" or canonical_video_url(item.linked_page_url) != canonical_video_url(item.url): return False
     from .video_recovery_2381 import central_video_signal
     if (item.kind == "video" and getattr(item, "video_provenance", "") in {"article_html5", "jsonld_video", "bound_page_video", "rss_enclosure"}
             and not item.linked_page_url and central_video_signal(title, article_text)):
@@ -49,7 +52,7 @@ def choose_editorial_media(candidates, title: str, article_text: str):
         return (s, -x.position, x.width * x.height)
     ranked = sorted(items, key=score, reverse=True)
     from .video_recovery_2381 import central_video_signal
-    if central_video_signal(title, article_text):
+    if central_video_signal(title, article_text) or any(x.kind == "video" and getattr(x,"video_provenance","") in {"article_html5","jsonld_video","bound_page_video","rss_enclosure"} and video_has_story_proof(x,title,article_text) for x in ranked):
         videos = [x for x in ranked if x.kind == "video" and video_has_story_proof(x, title, article_text)]
         if videos:
             return videos[:1]

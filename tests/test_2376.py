@@ -91,7 +91,8 @@ def test_dangling_recruitment_actual_final():
 def test_transport_actual_incomplete_and_route_pair_scope():
     row=F['120568']; x=item(120568)
     assert r.transport_target(row).startswith('https://www.inform.zp.ua/')
-    assert source_reason(C,row)=='MONITORING_TRANSPORT_DETAILS_MISSING_2376'
+    assert r.source_reason(row)=='MONITORING_TRANSPORT_DETAILS_MISSING_2376'
+    assert source_reason(C,row)=='MONITORING_OPERATIONAL_TRAFFIC_244'
     assert not source_reason(CTRL,row)
     assert teaser_page_target(x)==''
     assert teaser_page_target(x,regional_transport=True)==r.transport_target(row)

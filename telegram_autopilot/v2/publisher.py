@@ -314,7 +314,8 @@ class Publisher:
         if channel.mode != ChannelMode.EDITORIAL or bundle.source_kind == "telegram" or not source_url.startswith(("https://","http://")):
             return bundle
         # A watch link is not a downloaded attachment. Rehydrate the exact article once.
-        if any(x.kind=="video" for x in bundle.items) or not (bundle.video_link or bundle.video_links or _video_expected(article)):
+        from .editorial_pipeline_24 import requires_central_video
+        if any(x.kind=="video" for x in bundle.items) or not (bundle.video_link or bundle.video_links or _video_expected(article) or requires_central_video(self.store,channel,article)):
             return bundle
         try:
             from ..collector import hydrate_article_page, _article_title_identity
@@ -336,16 +337,46 @@ class Publisher:
                                video_fallback_items=recovered.video_fallback_items or tuple(x for x in bundle.items if x.kind == "image")[:1])
             if recovered.video_link and not recovered.media_validation_error:
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
-                return replace(bundle,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
+                return replace(bundle if bundle.count and not bundle.media_validation_error else recovered,video_link=recovered.video_link,video_links=recovered.video_links,video_embed_count=recovered.video_embed_count)
         except Exception as exc:
             event("media","2374 exact-page video recovery failed",level=30,article_id=int(article["id"]),detail=str(exc)[:250])
+        # Dynamic recovery only for a confirmed central video and exact source.
+        # Existing identity/provenance failures are never converted to approval.
+        if not bundle.media_validation_error and (_video_expected(article) or requires_central_video(self.store,channel,article)):
+            try:
+                from ..browser_media_249 import discover
+                from ..video_links import canonical_video_url
+                from dataclasses import replace
+                from .event_memory import _v
+                from .media_pipeline import MediaItem
+                from ..media import media_identity
+                raw_layout=json.loads(str(_v(article,"article_layout_json") or "{}"))
+                if (raw_layout.get("article_identity") or {}).get("status")=="MISMATCH":return bundle
+                player,reason=discover(source_url,_v(article,"title"))
+                event("media","249 browser player discovery",article_id=int(article["id"]),state=reason,player_found=bool(player))
+                if not player or canonical_video_url(player)!=player:return bundle
+                if any(media_identity('video',u)==media_identity('video',player) for u in (excluded_urls or ())):return bundle
+                # Page placement proves discovery, not relevance. Only the
+                # provider's independently retrieved video title may be evidence.
+                from ..player_integrity_2412 import check_player
+                media_title, verdict = check_player(player, _v(article,"title"))
+                event("media","2412 browser player semantic gate",article_id=int(article["id"]),state=verdict)
+                if verdict != "PASS": return bundle
+                copy=dict(article)
+                copy.update(article_layout_json=json.dumps({"blocks":[{"type":"media","kind":"iframe","url":player,"alt":media_title,"position":0.1,"index":1,"video_provenance":"article_iframe"}],"video_links":[player],"video_embed_count":1}),media_json="[]")
+                recovered=build_publication_media_bundle(channel,copy,excluded_urls=excluded_urls)
+                if not recovered.media_validation_error and recovered.items==(MediaItem('video',player),):
+                    event("media","249 exact-page browser player recovered",article_id=int(article["id"]),mode="playwright")
+                    return replace(recovered,video_embed_count=1)
+            except Exception as exc:
+                event("media","249 browser recovery failed",level=30,article_id=int(article["id"]),detail=type(exc).__name__)
         return bundle
 
     def _central_video_backoff_2387(self, article, bundle, channel_id):
         # No new send or replay: bounded existing recovery state, not AI rewrite.
         article_id = int(article["id"])
         classification, retry_seconds, attempt = self._media_recovery_plan(article, bundle, video_expected=True)
-        detail = f"Центральне відео не підготовлено і немає підтвердженого відеопосилання; attempt={attempt}"
+        detail = f"Центральний відеофайл не підготовлено; посилання не замінює відео; attempt={attempt}"
         if classification == "permanent":
             self.store.archive_permanent_missing_media(article_id, detail=detail)
         else:
@@ -801,6 +832,32 @@ class Publisher:
                   channel_id=channel_id, article_id=article_id)
         from .editorial_pipeline_24 import acceptance as acceptance24, enabled as pipeline24_enabled
         pipeline24 = pipeline24_enabled(channel) and not legacy_carryover24
+        from .editorial_policy_244 import voice_issue, regional_reason
+        from .editorial_policy_245 import copy_issue
+        from .editorial_owner_2368 import role as owner_role
+        role244=owner_role(channel)
+        if role244=='regional' and (reason244:=regional_reason(article,current_text)):
+            self.store.reject_editorial_article(article_id,reason244)
+            return reason244
+        if role244 and (reason244:=(voice_issue(current_text) or copy_issue(article,current_text))):
+            self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+            return "QUALITY_BLOCKED"
+        if pipeline24_enabled(channel) and (legacy_carryover24 or acceptance24(self.store,channel,article,current_text)):
+            from .editorial_pipeline_24 import revalidate_ready_244, ManualReview24
+            from .ai_gateway import AIGateway, GatewayExhausted, ArticleBudgetExhausted
+            from .ai_economics_237 import ai_article_scope
+            if not hasattr(self,"_reader_gateway_2359"):
+                self._reader_gateway_2359=AIGateway(self.store)
+            try:
+                with ai_article_scope(channel_id,article_id):
+                    reason244=revalidate_ready_244(self.store,self._reader_gateway_2359,channel,article,current_text)
+            except (GatewayExhausted,ArticleBudgetExhausted,ManualReview24,ValueError) as exc:
+                reason244="READY_POLICY_244: "+str(exc)
+            if reason244:
+                self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+                return "QUALITY_BLOCKED"
+            if legacy_carryover24 and acceptance24(self.store,channel,article,current_text):
+                pipeline24=True
         if pipeline24 and not acceptance24(self.store, channel, article, current_text):
             self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
                 error_code="MANUAL_REVIEW_24", detail="New pipeline acceptance missing or stale")
@@ -1046,6 +1103,35 @@ class Publisher:
         verified_videos = list(dict.fromkeys(
             [*getattr(bundle, "video_links", ()), *([bundle.video_link] if bundle.video_link else [])]
         ))
+        # Scope alone must never authorize a video footer or a download.
+        # This also covers stored/inherited layouts created by earlier versions.
+        if bundle.source_kind != "telegram":
+            from ..player_integrity_2412 import check_player
+            from ..video_links import canonical_video_url
+            from .editorial_core_24 import field
+            approved_links = []
+            checked_players = {}
+            for candidate in dict.fromkeys([*verified_videos, *(x.url for x in bundle.items if x.kind == "video")]):
+                player = canonical_video_url(candidate)
+                if not player:
+                    continue
+                _, verdict = check_player(player, str(field(article, "title")))
+                checked_players[player] = verdict
+                event("media", "2412 external player evidence gate", channel_id=channel_id,
+                      article_id=article_id, state=verdict)
+                if verdict == "PASS" and candidate in verified_videos:
+                    approved_links.append(candidate)
+            for item in bundle.items:
+                if item.kind != "video":
+                    continue
+                player = canonical_video_url(item.url)
+                if player and checked_players.get(player) != "PASS":
+                    verdict = checked_players.get(player, "MEDIA_ENGINE_SEMANTIC_UNKNOWN")
+                    self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                        error_code=verdict, detail="Independent external player evidence unavailable",
+                        retry_seconds=1800, count_attempt=False)
+                    return verdict
+            verified_videos = approved_links
         if verified_videos:
             if attribution_labels is None:
                 count = len(attribution_urls)
@@ -1068,6 +1154,12 @@ class Publisher:
                 event("media", "VIDEO_EXPECTED_BUT_NOT_FOUND", level=30, channel_id=channel_id, article_id=article_id, source_url=source_url)
 
         text = str(article["final_text"] or "").strip()
+        if role244 and (reason244:=voice_issue(text)):
+            self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
+            return "QUALITY_BLOCKED"
+        if role244=="regional" and (reason244:=regional_reason(article,text)):
+            self.store.reject_editorial_article(article_id,reason244)
+            return reason244
         from .publication_safety import is_ai_rejection_text
         if is_ai_rejection_text(text):
             self.store.block_article(article_id, blocked_by=BlockedBy.QUALITY,
@@ -1131,7 +1223,7 @@ class Publisher:
         central_video_required_2387 = bool(channel.mode == ChannelMode.EDITORIAL
             and bundle.source_kind != "telegram"
             and (headline_video or (intent24 if intent24 is not None else central_video_signal(str(article["title"] or ""), str(article["raw_text"] or "")))))
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in bundle.items):
+        if central_video_required_2387 and not any(x.kind == "video" for x in bundle.items):
             return self._central_video_backoff_2387(article, bundle, channel_id)
         if policy == "required" and not bundle.count:
             classification, retry_seconds, media_attempt = self._media_recovery_plan(article, bundle, video_expected=_video_expected(article))
@@ -1280,10 +1372,30 @@ class Publisher:
                 else:
                     checked_media.append(item)
             prepared = checked_media
+        # Independent final gate applies to every external canonical player,
+        # including inherited READY, not just Playwright-recovered candidates.
+        # A Telegram exact-message attachment uses its separate provenance.
+        if bundle.source_kind != "telegram":
+            from ..player_integrity_2412 import check_prepared_player
+            from ..video_links import canonical_video_url
+            from .editorial_core_24 import field
+            for item in prepared:
+                if item.kind != "video" or not canonical_video_url(item.source_url):
+                    continue
+                verdict = check_prepared_player(item, str(field(article, "title")))
+                event("media", "2412 final external player integrity", channel_id=channel_id,
+                      article_id=article_id, state=verdict)
+                if verdict != "PASS":
+                    self.store.publication_backoff(
+                        article_id, blocked_by=BlockedBy.MEDIA, error_code=verdict,
+                        detail="Independent player evidence or prepared bytes unverified",
+                        retry_seconds=1800, count_attempt=False,
+                    )
+                    return verdict
         # A direct video failing before ANY send may degrade only to independently
         # validated story art, not to an unrelated poster. Preserve verified footer.
         if (channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram"
-                and not prepared and prepare_failures and bundle.video_fallback_items
+                and not central_video_required_2387 and not prepared and prepare_failures and bundle.video_fallback_items
                 and all(str(raw).startswith("video|") for raw, _ in prepare_failures)
                 and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids")):
             original_failures = list(prepare_failures)
@@ -1299,6 +1411,16 @@ class Publisher:
                 prepared, prepare_failures = fallback, []
                 bundle = replace(bundle, items=bundle.video_fallback_items,
                                  declared_media_count=len(fallback), source_media_count=len(fallback))
+        if prepare_failures:
+            # Fixed vocabulary only: no raw stderr, URLs or credentials in telemetry.
+            from ..media_engine_246 import classify_player_error
+            failure_codes={}
+            for raw, exc in prepare_failures:
+                code=str(exc).split(':',1)[0]
+                if not re.fullmatch(r'MEDIA_ENGINE_[A-Z0-9_]{1,60}|VIDEO_CONTAINER_UNVERIFIED_2381',code):
+                    code=classify_player_error(str(exc)) if str(raw).startswith('video|') else 'MEDIA_DOWNLOAD_FAILED'
+                failure_codes[code]=failure_codes.get(code,0)+1
+            event('media','2410 media preparation failure codes',channel_id=channel_id,article_id=article_id,codes=failure_codes)
         before_visual_dedupe = list(prepared)
         prepared, visual_duplicate_count = remove_visual_duplicates(prepared)
         # 2.2.3: exact evidence for replaying a media incident from original bytes.
@@ -1329,7 +1451,7 @@ class Publisher:
             video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0),
         )
 
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+        if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
 
         # Preserve source-owned media also when preferred/optional downloads fail.
@@ -1469,7 +1591,7 @@ class Publisher:
                           repeated_count=len(repeated), source_url=source_url)
                     return "WEB_MEDIA_REUSED_UNRELATED_2324"
 
-        if central_video_required_2387 and not verified_videos and not any(x.kind == "video" for x in prepared):
+        if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)
@@ -1510,6 +1632,18 @@ class Publisher:
 
         already_sent = min(len(media_ids), delivery_count)
         pending = list(prepared[already_sent:])
+        # Independent review of actual upload bytes after every fallback and
+        # visual/binary dedupe. Exact Telegram message ownership is separate.
+        if bundle.source_kind != "telegram" and pending:
+            from .media_vision_2412 import review_prepared
+            vision = review_prepared(self.store, channel, article, pending)
+            event("media", "2412 final web visual gate", channel_id=channel_id,
+                  article_id=article_id, state=vision, prepared_media_count=len(pending))
+            if vision != "PASS":
+                self.store.publication_backoff(article_id, blocked_by=BlockedBy.MEDIA,
+                    error_code=vision, detail="Actual web media visual relevance unverified",
+                    retry_seconds=600 if vision == "VISION_BUSY" else 1800, count_attempt=False)
+                return vision
         sent_count = already_sent
         final_caption_message_id = ""
         while pending:

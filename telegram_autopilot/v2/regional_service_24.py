@@ -37,6 +37,8 @@ def _body(article):
 
 
 def render_service(channel, article):
+    from .editorial_policy_244 import regional_reason
+    if regional_reason(article): return None
     from .editorial_integrity_2382 import exact_table
     table = exact_table(article)
     if table and verified_schedule_body(channel, article, table):

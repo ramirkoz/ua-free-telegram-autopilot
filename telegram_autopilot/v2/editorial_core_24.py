@@ -30,8 +30,7 @@ LANES = {
     ),
     'regional': (
         'ГРОМАДИ: підтверджені події Запорізької області, наслідки, рішення, послуги, '
-        'графіки світла, води, газу й тепла, практично важливі зміни руху навіть без часу '
-        'завершення, анонси майбутніх виставок та культурних заходів, цікаві історії місцевих '
+        'довгострокові зміни послуг та інфраструктури, завчасні анонси майбутніх виставок та культурних заходів, цікаві історії місцевих '
         'людей і підприємців. Відсікай тривоги та поточний рух загроз, хвилинний стан заторів, '
         'ритуальні повідомлення без події, засідання з переліком обговорень без конкретного рішення, чутки, повтор без нового факту, дайджести, '
         'приватні оголошення. Зберігай точну географію та практичні умови.'
@@ -213,6 +212,16 @@ def attempt_shape(prompt: str) -> dict:
     header = value[:marker.start()] if marker else value
     tail = value[marker.end():] if marker else ''
     source, sep, draft = tail.partition('\nDRAFT:\n')
+    # 2.4 JSON DATA includes both source and POST in one protected block.
+    block = re.fullmatch(r'<<<DATA ([0-9a-f]+)>>>\n(.*)\n<<<END DATA \1>>>', tail, flags=re.S)
+    if block:
+        import json
+        try:
+            payload = json.loads(block.group(2))
+            if isinstance(payload,dict) and isinstance(payload.get('source'),str):
+                source=payload['source']; draft=payload.get('post',payload.get('draft',''))
+                return dict(prompt_hash=hashlib.sha256(value.encode()).hexdigest(),prompt_chars=len(value),instruction_chars=len(header),source_section_chars=len(source),draft_section_chars=len(draft) if isinstance(draft,str) else 0)
+        except (TypeError,ValueError): pass
     if not sep:
         end = re.search(r'(?m)^<<<END SOURCE [0-9a-f]+>>>', tail)
         if end:
@@ -235,6 +244,8 @@ def verified_schedule_body(channel, article, text):
     from .editorial_integrity_2382 import exact_table, table_contract
     if role(channel) != 'regional':
         return False
+    from .editorial_policy_244 import regional_reason
+    if regional_reason(article, text): return False
     _, rows = table_contract(article)
     if set(rows) != {f'{i}.{j}' for i in range(1,7) for j in (1,2)}:
         return False

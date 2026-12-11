@@ -198,6 +198,8 @@ def regional_daily_relation_facts(now: dict[str, Any], prior: dict[str, Any]) ->
 
 
 def regional_daily_relation(current: Any, candidate: Any) -> str:
+    strong=aggregate_relation_2410(current,candidate)
+    if strong: return "" if strong=="DISTINCT" else strong
     a, b = regional_daily_facts(current), regional_daily_facts(candidate)
     if not a or not b:
         return ""
@@ -205,3 +207,77 @@ def regional_daily_relation(current: Any, candidate: Any) -> str:
     if ta is None or tb is None or abs(ta - tb) > timedelta(hours=18):
         return ""
     return regional_daily_relation_facts(a, b)
+
+# 2.4.10: publisher phrasing may omit fatalities and even 'за добу'.
+# Match three independently stated aggregate totals and the same reporting day.
+_AGG_SETTLEMENTS_2410=re.compile(r'(?iu)\b(\d{1,3})\s+(?:населен\w*\s+пункт\w*|міст\w*\s+(?:та|і|й)\s+сіл)\b')
+_AGG_HURT_2410=re.compile(r'(?iu)\b(\d{1,3})\s+людин\w*(?:\s*,\s*(?:серед\s+них|зокрема)\s+[^,.;]{1,45}\s*,?)?\s+(?:отримал\w*\s+поранен\w*|поранен\w*|постраждал\w*)|\b(?:поранено|поранені|поранення\s+дістал\w*)\s+(\d{1,3})\s+людин\w*')
+_AGG_FATAL_2410=re.compile(r'(?iu)\b(\d{1,3})\s+людин\w*\s+(?:загинул\w*|загибл\w*)|\b(?:загинуло|загинули)\s+(\d{1,3})\s+людин\w*')
+
+def aggregate_signature_2410(row):
+    text=_source(row); published=_source_time(row)
+    if not published or not re.search(r'(?iu)\bзапорізьк\w*\s+област\w*',text):return None
+    # The aggregate must occur in the original lead, never from an AI final or a linked slug.
+    lead=text[:900]
+    totals={int(m.group(1)) for m in _STRIKES.finditer(lead)}
+    places={int(n) for n in _AGG_SETTLEMENTS_2410.findall(lead)}
+    injured={int(a or b) for a,b in _AGG_HURT_2410.findall(lead)}
+    if len(totals)!=1 or len(places)!=1 or len(injured)!=1:return None
+    if next(iter(places))<2:return None
+    dates={(int(m.group(1)),_MONTHS[m.group(2)]) for m in _DATE.finditer(lead)}
+    if len(dates)>1:return None
+    if dates:
+        d,m=next(iter(dates))
+        try:
+            day=date(published.year,m,d)
+            if day>published.date():day=date(published.year-1,m,d)
+            if not 0<=(published.date()-day).days<=2:return None
+        except ValueError:return None
+    elif _DAILY.search(lead) or published.hour<12:
+        day=published.date()-timedelta(days=1)
+    else:return None
+    fatalities={int(a or b) for a,b in _AGG_FATAL_2410.findall(lead)}
+    if len(fatalities)>1:return None
+    return day,next(iter(totals)),next(iter(places)),next(iter(injured)),next(iter(fatalities),None)
+
+def partial_aggregate_signature_2411(row):
+    """Source-owned regional daily digest with an omitted settlement total.
+
+    Require explicit reporting date, oblast scope, one aggregate strike count and
+    a casualty count explicitly qualified by the daily headline. No AI facts.
+    """
+    text=_source(row); published=_source_time(row)
+    if not published: return None
+    lead=text[:900]
+    if not re.search(r'(?iu)\bзапорізьк\w*\s+област\w*',lead):return None
+    dates={(int(m.group(1)),_MONTHS[m.group(2)]) for m in _DATE.finditer(lead)}
+    if len(dates)!=1:return None
+    d,m=next(iter(dates))
+    try:
+        day=date(published.year,m,d)
+        if day>published.date():day=date(published.year-1,m,d)
+        if not 0<=(published.date()-day).days<=2:return None
+    except ValueError:return None
+    # Anchor the tally to the actual reporting date, not one category of attacks.
+    strikes={int(n) for n in re.findall(r'(?iu)\b(?:упродовж|впродовж|протягом|за)\s+\d{1,2}\s+[а-яіїєґ]+[^.!?]{0,90}?\b(\d{2,4})\s+(?:ворож\w*\s+)?удар\w*',lead)}
+    totals={int(n) for n in re.findall(r'(?iu)\b(\d{1,3})\s+людин\w*\s+(?:поранен\w*|постраждал\w*)\s+за\s+добу\b',lead)}
+    if len(strikes)!=1 or len(totals)!=1:return None
+    places={int(n) for n in _AGG_SETTLEMENTS_2410.findall(lead)}
+    fatalities={int(a or b) for a,b in _AGG_FATAL_2410.findall(lead)}
+    if len(places)>1 or len(fatalities)>1:return None
+    return day,next(iter(strikes)),next(iter(places),None),next(iter(totals)),next(iter(fatalities),None)
+
+
+def daily_signature_2411(row):
+    return aggregate_signature_2410(row) or partial_aggregate_signature_2411(row)
+
+
+def aggregate_relation_2410(current,prior):
+    a,b=daily_signature_2411(current),daily_signature_2411(prior)
+    if not a or not b:return ''
+    ta,tb=_source_time(current),_source_time(prior)
+    if a[0]!=b[0] or abs(ta-tb)>timedelta(hours=18):return 'DISTINCT'
+    if a[1]!=b[1] or a[3]!=b[3] or (a[2] is not None and b[2] is not None and a[2]!=b[2]):return 'UPDATE' if _UPDATE.search(_source(current)) else 'DISTINCT'
+    # A newly confirmed fatality cannot be erased as a repeat.
+    if a[4] is not None and a[4]!=b[4]:return 'UPDATE'
+    return 'DUPLICATE'

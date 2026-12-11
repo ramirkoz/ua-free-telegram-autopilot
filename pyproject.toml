@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ua-free-telegram-autopilot"
-version = "2.4.3"
+version = "2.4.12"
 description = "Standalone Windows Telegram news autopilot for UA FREE"
 requires-python = ">=3.11"
 dependencies = [
@@ -13,6 +13,9 @@ dependencies = [
  "Pillow>=11.3,<13",
  "openai-codex==0.156.1",
  "tzdata>=2025.2",
+ "beautifulsoup4==4.14.3",
+ "soupsieve==2.8.4",
+ "typing-extensions==4.16.0",
 ]
 
 [tool.setuptools.packages.find]

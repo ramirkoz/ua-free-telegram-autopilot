@@ -285,6 +285,15 @@ def build_publication_media_bundle(
             if not (getattr(prepared, "primary_video", None) is not None and
                     getattr(prepared.primary_video, "kind", "") == "iframe"):
                 video_link = ""
+        # A source-owned accepted player is a real upload candidate, not an image
+        # or a fabricated direct URL. Downloader validates bytes separately.
+        from ..video_links import canonical_video_url
+        player = getattr(prepared, 'primary_video', None)
+        if not any(x.kind=='video' for x in candidates) and player is not None and player.kind=='iframe':
+            player_url = canonical_video_url(player.url)
+            if player_url and player_url == canonical_video_url(video_link):
+                candidates = [MediaItem('video',player_url)]
+                fallback_items = ()
         seen: set[str] = set()
         for item in candidates:
             if item is None or item.kind not in {"image", "video"} or not item.url:

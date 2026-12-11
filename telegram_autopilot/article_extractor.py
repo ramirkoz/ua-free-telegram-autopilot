@@ -244,19 +244,16 @@ class _ArticleHTMLParser(HTMLParser):
             return 0
 
     def _image_candidate(self, values: dict[str, str], *, featured: bool = False, gallery_hint: bool = False) -> dict[str, object] | None:
-        candidate = (
-            values.get("data-src") or values.get("data-lazy-src") or values.get("data-original")
-            or values.get("data-original-src") or values.get("data-image-src") or values.get("data-image")
-            or _best_srcset(values.get("data-srcset", "")) or _best_srcset(values.get("data-lazy-srcset", ""))
-            or _best_srcset(values.get("srcset", "")) or values.get("src") or ""
-        )
+        candidates = [values.get(key, "") for key in ("data-src", "data-lazy-src", "data-original", "data-original-src", "data-image-src", "data-image")]
+        candidates += [_best_srcset(values.get(key,"")) for key in ("data-srcset","data-lazy-srcset","srcset")]
+        candidates.append(values.get("src", ""))
         alt = values.get("alt", "")
         context = self._context(self._attrs_text(values))
         width, height = self._int_attr(values.get("width", "")), self._int_attr(values.get("height", ""))
-        url = editorial_media_candidate(
+        url = next((url for candidate in candidates if candidate and (url := editorial_media_candidate(
             self.base_url, candidate, alt=alt, context=context,
             width=0 if gallery_hint else width, height=0 if gallery_hint else height, featured=featured,
-        )
+        ))), "")
         if not url:
             return None
         return {
@@ -394,8 +391,9 @@ class _ArticleHTMLParser(HTMLParser):
                     )
                     if poster_url:
                         self.featured_video_poster = encode_media("image", poster_url)
-                candidate = next((values.get(key) for key in ("src", "data-src", "data-video-src", "data-lazy-src") if values.get(key)), "")
-                url = editorial_media_candidate(self.base_url, candidate, context=self._context())
+                # A blank/blob/placeholder src must not hide a valid lazy source.
+                url = next((url for key in ("src", "data-src", "data-video-src", "data-lazy-src")
+                            if values.get(key) and (url := editorial_media_candidate(self.base_url, values[key], context=self._context()))), "")
                 if url:
                     self._finish_text_capture()
                     self.blocks.append({
@@ -407,8 +405,9 @@ class _ArticleHTMLParser(HTMLParser):
                         "gallery": bool(self.in_gallery),
                     })
             elif tag == "source" and self.video_depths and self.in_article and not (values.get("type") or "").casefold().startswith(("image/", "audio/")):
-                candidate = next((values.get(key) for key in ("src", "data-src", "data-video-src", "data-lazy-src") if values.get(key)), "")
-                url = editorial_media_candidate(self.base_url, candidate, context=self._context())
+                # A blank/blob/placeholder src must not hide a valid lazy source.
+                url = next((url for key in ("src", "data-src", "data-video-src", "data-lazy-src")
+                            if values.get(key) and (url := editorial_media_candidate(self.base_url, values[key], context=self._context()))), "")
                 if url:
                     self._finish_text_capture()
                     self.blocks.append({
@@ -430,21 +429,24 @@ class _ArticleHTMLParser(HTMLParser):
                                             "alt":str(values.get("title") or values.get("aria-label") or "")[:500],
                                             "context":self._context()[:800], "video_provenance":"article_social_embed"})
             elif tag == "iframe":
-                candidate = next((values.get(key) for key in ("src", "data-src", "data-lazy-src", "data-embed-url", "data-video-url", "data-url") if values.get(key)), "")
-                low = candidate.casefold()
-                if any(host in low for host in ("youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "player.vimeo.com")):
-                    url = editorial_media_candidate(self.base_url, candidate, context=self._context())
-                    if url:
-                        self._finish_text_capture()
-                        self.blocks.append({
-                            "type": "media", "kind": "iframe", "url": url, "caption": "",
-                            "alt": " ".join((values.get("title") or values.get("aria-label") or "").split())[:500],
-                            "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
-                            "gallery": bool(self.in_gallery),
-                        })
+                from .video_links import canonical_video_url
+                # Only a recognized actual player URL, not a substring match on an unrelated host.
+                url = next((safe for key in ("src", "data-src", "data-lazy-src", "data-embed-url", "data-video-url", "data-url")
+                            if values.get(key) and (candidate := canonical_video_url(urljoin(self.base_url, values[key])))
+                            and (safe := editorial_media_candidate(self.base_url, candidate, context=self._context()))), "")
+                if url:
+                    self._finish_text_capture()
+                    self.blocks.append({
+                        "type": "media", "kind": "iframe", "url": url, "caption": "",
+                        "alt": " ".join((values.get("title") or values.get("aria-label") or "").split())[:500],
+                        "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
+                        "gallery": bool(self.in_gallery),
+                        "video_provenance": "article_iframe" if self.in_article else "gallery_iframe",
+                        "linked_page_url": self.links_by_depth[max(self.links_by_depth)] if self.links_by_depth else "",
+                    })
             elif "youtube" in tag or "youtube" in (values.get("class") or "").casefold():
                 video_id = values.get("videoid") or values.get("video-id") or values.get("data-videoid") or values.get("data-video-id") or ""
-                if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id):
+                if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
                     url = editorial_media_candidate(
                         self.base_url, f"https://www.youtube.com/embed/{video_id}", context=self._context(self._attrs_text(values))
                     )
@@ -455,6 +457,8 @@ class _ArticleHTMLParser(HTMLParser):
                             "alt": " ".join((values.get("title") or values.get("aria-label") or "YouTube video").split())[:500],
                             "context": " ".join(self._context(self._attrs_text(values)).split())[:800],
                             "gallery": bool(self.in_gallery),
+                            "video_provenance": "article_iframe" if self.in_article else "gallery_iframe",
+                            "linked_page_url": self.links_by_depth[max(self.links_by_depth)] if self.links_by_depth else "",
                         })
             elif tag == "a":
                 candidate = values.get("href", "")
@@ -966,6 +970,8 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
     # Prefer the semantic <article> element.  Crucially, body media is extracted
     # independently from page-level OG metadata.  RC70 could publish a stale/unrelated
     # OG image when a publisher page exposed no body image, which is worse than no media.
+    from .article_scope_246 import isolate
+    html, scoped_246 = isolate(html, base_url)
     article_parser = _parse_scope(html, base_url, include_main=False)
     # Recover galleries whose only structural signal is a visible VIEW GALLERY
     # control. These candidates are still subjected to normal hard-noise and binary
@@ -1158,6 +1164,16 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
     # on uploadable-media extraction or selecting unrelated page recommendations.
     from .video_links import scoped_video_links
     video_links = scoped_video_links({"blocks": blocks})
+    if not video_links and not parser.featured_video:
+        from .browser_media_249 import discover_in_html
+        from .video_recovery_2381 import central_video_signal
+        if central_video_signal(title,text):
+            try:
+                player,reason=discover_in_html(html,base_url,title)
+                if player:
+                    blocks.append({"type":"media","kind":"iframe","url":player,"alt":"","context":"scoped_player_candidate","caption":"","position":0.1,"index":max([int(b.get("index") or 0) for b in blocks]+[0])+1,"video_provenance":"article_iframe"})
+                    video_links=[player]
+            except (ImportError,ValueError,RecursionError):pass
     if parser.featured_video:
         try:
             featured_kind, featured_url = parser.featured_video.split("|", 1)
@@ -1171,6 +1187,7 @@ def extract_article_content(html: str, base_url: str = "") -> ExtractedArticle:
 
     layout_json = json.dumps({
         "version": 8,
+        "dom_scope_246": scoped_246,
         "video_links": video_links[:10],
         "video_embed_count": len(video_links),
         "featured": selected_featured,

@@ -182,15 +182,16 @@ def test_forwarded_outage_schedule_is_not_vetoed_as_a_repost():
     assert ed._monitoring_official_context_reject(other, _monitoring_channel()) == "MONITORING_NOT_ORIGINAL_FORWARD"
 
 
-def test_schedule_table_passes_the_two_sentence_source_floor():
+def test_operational_schedule_rejected_before_ai_even_if_complete():
     class NeedsAI(Exception):
         pass
 
     engine = object.__new__(ed.EditorialEngine)
     engine.gateway = SimpleNamespace(run=lambda *a, **k: (_ for _ in ()).throw(NeedsAI()))
     engine.store = None
-    with pytest.raises(NeedsAI):
-        engine.select(_monitoring_channel(), _art(_GPV))
+    assert structured_schedule(_art(_GPV))
+    result=engine.select(_monitoring_channel(), _art(_GPV))
+    assert result.decision==Decision.REJECT and result.reason=="MONITORING_OPERATIONAL_UTILITY_244"
     # A one-sentence message reaches the content selector; it is not auto-approved.
     with pytest.raises(NeedsAI):
         engine.select(_monitoring_channel(), _art("Запоріжжя чекає своїх Захисників додому"))

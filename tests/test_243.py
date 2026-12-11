@@ -55,7 +55,7 @@ def test_science_prompt_keeps_operator_policy():
     policy=SimpleNamespace(rejection_rules='OWNER_REJECTION',selection_rules='OWNER_SELECTION',selector_extra_prompt='OWNER_EXTRA')
     with patch.object(pipeline,'lane',return_value='science'):
         p=pipeline.select_prompt(SimpleNamespace(policy=policy),{'title':'Battery','source_published_at':'2026-12-10'},SOURCE)
-    assert all(x in p for x in ['OWNER_REJECTION','OWNER_SELECTION','OWNER_EXTRA','CTRL+UA','не перекладай цитату','Не вимагай сенсації'])
+    assert all(x in p for x in ['OWNER_REJECTION','OWNER_SELECTION','OWNER_EXTRA','CTRL+UA','ID уривка E0001','точна цитата source','Не перекладай.','Не вимагай сенсації'])
     assert SOURCE in p
 
 # Sanitized reproduction of the observed CTRL+UA metrics. The actual source
