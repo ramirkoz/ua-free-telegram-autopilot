@@ -139,7 +139,7 @@ def _run(args, timeout: int, *, capture=False, cwd=None, diagnose=False):
 
 def validate_file(path: Path, ffprobe: Path) -> None:
     if not path.is_file() or not 12<=path.stat().st_size<=LIMIT: raise MediaEngineError('MEDIA_ENGINE_FILE_SIZE')
-    raw=_run([ffprobe,'-v','error','-show_entries','format=format_name,duration:stream=codec_type,codec_name,width,height','-of','json',path],20,capture=True)
+    raw=_run([ffprobe,'-v','error','-protocol_whitelist','file','-show_entries','format=format_name,duration:stream=codec_type,codec_name,width,height','-of','json',path],20,capture=True)
     try:
         info=json.loads(raw); fmt=info['format']; streams=info['streams']; duration=float(fmt['duration'])
         if not (0<duration<=1800) or 'mp4' not in fmt['format_name'].split(','): raise ValueError()

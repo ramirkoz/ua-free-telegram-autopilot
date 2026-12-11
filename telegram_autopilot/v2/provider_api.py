@@ -430,6 +430,9 @@ def openai_compatible_chat(
 
             if name == "openrouter":
                 payload["usage"] = {"include": True}
+                if image_jpeg is not None:
+                    # No unpriced model fallback; require image payload support.
+                    payload["provider"] = {"allow_fallbacks": False, "require_parameters": True}
                 if json_mode:
                     payload["response_format"] = {"type": "json_object"}
             if name == "groq":

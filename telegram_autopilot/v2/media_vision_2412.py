@@ -26,7 +26,7 @@ _CACHE = OrderedDict()
 _LOCK = threading.RLock()
 _SLOT = threading.BoundedSemaphore(1)
 _MAX_ASSETS = 10
-_OUTPUT = 192
+_OUTPUT = 768
 # Conservative input-token estimate for one 1280x1280 or smaller contact sheet,
 # plus the bounded textual prompt. Not a provider invoice.
 _IMAGE_TOKENS = 8192
