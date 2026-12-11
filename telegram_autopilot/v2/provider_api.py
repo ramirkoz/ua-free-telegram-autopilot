@@ -537,7 +537,10 @@ def gemini_generate(
     timeout_seconds: int,
     json_mode: bool = False,
     exact_model: bool = False,
+    image_jpeg: bytes | None = None,
 ) -> ProviderReply:
+    if image_jpeg is not None and (not exact_model or not 0 < len(image_jpeg) <= 750_000 or not json_mode):
+        raise ProviderAPIError("Invalid bounded Gemini vision request", kind="configuration")
     if not str(api_key or "").strip():
         raise ProviderAPIError("Gemini API key is missing", kind="configuration")
 
@@ -556,6 +559,10 @@ def gemini_generate(
         "generationConfig": generation,
     }
 
+    if image_jpeg is not None:
+        import base64
+        payload["contents"][0]["parts"].append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(image_jpeg).decode("ascii")}})
+        generation["thinkingConfig"] = {"thinkingLevel": "minimal"}
     last_error: ProviderAPIError | None = None
     for active_model in ([str(model)] if exact_model else _gemini_model_candidates(model)):
         safe_model = quote(active_model, safe="-._")
@@ -566,6 +573,7 @@ def gemini_generate(
                 headers={"x-goog-api-key": str(api_key).strip()},
                 payload=payload,
                 timeout_seconds=timeout_seconds,
+                **({"single_request": True} if image_jpeg is not None else {}),
             )
         except ProviderAPIError as exc:
             last_error = exc
@@ -576,7 +584,7 @@ def gemini_generate(
         try:
             candidates = response["candidates"]
             parts = candidates[0]["content"]["parts"]
-            text = "\n".join(str(item.get("text") or "") for item in parts if isinstance(item, dict)).strip()
+            text = "\n".join(str(item.get("text") or "") for item in parts if isinstance(item, dict) and (image_jpeg is None or not item.get("thought"))).strip()
         except Exception as exc:
             raise ProviderAPIError("Gemini returned an unexpected response structure", kind="bad_response") from exc
         if not text:

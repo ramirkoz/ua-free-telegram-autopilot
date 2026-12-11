@@ -1,0 +1,3 @@
+# 2.4.13 — Vision Routing & Throughput Recovery
+
+Fixes live VISION_NO_CAPABLE_MODEL: dedicated fresh capability catalog, no legacy text cache or text quality rank; retain known price and OpenRouter admission; bounded exact configured Gemini Flash-Lite fallback, existing persistent direct request/byte limits, usage ledger and model cooldown. No approval on failure/UNKNOWN. Keep all source, player, byte, Telegram and editorial protections. Faster transient retry; no database reset or replay. Direct Gemini billing tier is not verified; no increase in OpenRouter budgets. Actual authenticated visual accuracy/throughput remain LIVE acceptance gates.
