@@ -3145,7 +3145,10 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             )
             from .virality_2369 import applies
             if not applies(channel):
-                save_review_receipt(self.store, channel, article, final, "Combined source and reader final editor 2360")
+                # A combined writer is not an independent topic reviewer.
+                from .editorial_owner_2368 import role as receipt_role
+                if receipt_role(channel)!='creative':
+                    save_review_receipt(self.store, channel, article, final, "Combined source and reader final editor 2360")
             return final
         except GatewayExhausted:
             if fail_closed:

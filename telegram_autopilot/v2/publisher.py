@@ -840,6 +840,11 @@ class Publisher:
         from .editorial_policy_245 import copy_issue
         from .editorial_owner_2368 import role as owner_role
         role244=owner_role(channel)
+        from .editorial_policy_2415 import source_reason as creative_reason_2415
+        if reason2415:=creative_reason_2415(role244,article,current_text):
+            self.store.reject_editorial_article(article_id,reason2415)
+            event('editorial','2415 creative owner rejection',channel_id=channel_id,article_id=article_id,reason=reason2415)
+            return reason2415
         if role244=='regional' and (reason244:=regional_reason(article,current_text)):
             self.store.reject_editorial_article(article_id,reason244)
             return reason244
@@ -857,6 +862,10 @@ class Publisher:
                     reason244=revalidate_ready_244(self.store,self._reader_gateway_2359,channel,article,current_text)
             except (GatewayExhausted,ArticleBudgetExhausted,ManualReview24,ValueError) as exc:
                 reason244="READY_POLICY_244: "+str(exc)
+            if reason244 and role244=='creative' and reason244.startswith('CREATIVE_'):
+                self.store.reject_editorial_article(article_id,reason244)
+                event('editorial','2415 creative READY rejected',channel_id=channel_id,article_id=article_id,reason=reason244)
+                return reason244
             if reason244:
                 self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
                 return "QUALITY_BLOCKED"
@@ -1310,6 +1319,11 @@ class Publisher:
                 self.store.publication_backoff(article_id, blocked_by=BlockedBy.AI,
                     error_code="READER_GATE_2359_UNAVAILABLE", detail=str(exc), retry_seconds=300, count_attempt=False)
                 return "READER_GATE_2359_UNAVAILABLE"
+            if reader_issues and role244=='creative' and reader_reason.startswith('NO_STORY:'):
+                reason2415='CREATIVE_NO_STORY_2415: '+reader_reason
+                self.store.reject_editorial_article(article_id,reason2415)
+                event('editorial','2415 creative READY rejected',channel_id=channel_id,article_id=article_id,reason=reason2415)
+                return reason2415
             if reader_issues:
                 detail = "READER_GATE_2359: " + ", ".join(reader_issues) + "; " + reader_reason
                 outcome = quality_rewrite(article_id,
