@@ -358,11 +358,8 @@ def openai_compatible_chat(
     json_mode: bool = False,
     exact_model: bool = False,
     single_request: bool = False,
-    image_jpeg: bytes | None = None,
 ) -> ProviderReply:
     name = str(provider or "").casefold()
-    if image_jpeg is not None and (name != "openrouter" or not 0 < len(image_jpeg) <= 750_000 or not single_request or json_mode):
-        raise ProviderAPIError("Invalid bounded vision request", kind="configuration")
     if name == "nvidia":
         url = "https://integrate.api.nvidia.com/v1/chat/completions"
     elif name == "groq":
@@ -403,12 +400,6 @@ def openai_compatible_chat(
                     {"role": "user", "content": str(prompt)},
                 ]
 
-            if image_jpeg is not None:
-                import base64
-                messages[-1]["content"] = [
-                    {"type": "text", "text": str(prompt)},
-                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image_jpeg).decode("ascii")}},
-                ]
             active_budget = budget
             if json_mode:
                 # Editorial gates use small logical outputs, but several providers
@@ -430,9 +421,6 @@ def openai_compatible_chat(
 
             if name == "openrouter":
                 payload["usage"] = {"include": True}
-                if image_jpeg is not None:
-                    # No unpriced model fallback; require image payload support.
-                    payload["provider"] = {"allow_fallbacks": False, "require_parameters": True}
                 if json_mode:
                     payload["response_format"] = {"type": "json_object"}
             if name == "groq":
@@ -537,10 +525,7 @@ def gemini_generate(
     timeout_seconds: int,
     json_mode: bool = False,
     exact_model: bool = False,
-    image_jpeg: bytes | None = None,
 ) -> ProviderReply:
-    if image_jpeg is not None and (not exact_model or not 0 < len(image_jpeg) <= 750_000 or not json_mode):
-        raise ProviderAPIError("Invalid bounded Gemini vision request", kind="configuration")
     if not str(api_key or "").strip():
         raise ProviderAPIError("Gemini API key is missing", kind="configuration")
 
@@ -559,10 +544,6 @@ def gemini_generate(
         "generationConfig": generation,
     }
 
-    if image_jpeg is not None:
-        import base64
-        payload["contents"][0]["parts"].append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(image_jpeg).decode("ascii")}})
-        generation["thinkingConfig"] = {"thinkingLevel": "minimal"}
     last_error: ProviderAPIError | None = None
     for active_model in ([str(model)] if exact_model else _gemini_model_candidates(model)):
         safe_model = quote(active_model, safe="-._")
@@ -573,7 +554,6 @@ def gemini_generate(
                 headers={"x-goog-api-key": str(api_key).strip()},
                 payload=payload,
                 timeout_seconds=timeout_seconds,
-                **({"single_request": True} if image_jpeg is not None else {}),
             )
         except ProviderAPIError as exc:
             last_error = exc
@@ -584,7 +564,7 @@ def gemini_generate(
         try:
             candidates = response["candidates"]
             parts = candidates[0]["content"]["parts"]
-            text = "\n".join(str(item.get("text") or "") for item in parts if isinstance(item, dict) and (image_jpeg is None or not item.get("thought"))).strip()
+            text = "\n".join(str(item.get("text") or "") for item in parts if isinstance(item, dict)).strip()
         except Exception as exc:
             raise ProviderAPIError("Gemini returned an unexpected response structure", kind="bad_response") from exc
         if not text:

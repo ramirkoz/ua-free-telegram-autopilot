@@ -31,16 +31,13 @@ def support_slots(slots, purpose, validator, prompt, max_output_tokens, *, wire_
                   key=lambda s: SUPPORT_MODELS[(s.provider, s.model)])
 
 
-def reserve_support(store, provider, prompt, *, now=None, image_bytes=0):
+def reserve_support(store, provider, prompt, *, now=None):
     """Atomic per-provider rolling admission; counted before sending, survives restart."""
-    if image_bytes:
-        if provider != "gemini" or not 0 < image_bytes <= 750_000:
-            return False
-    elif provider not in {p for p, _ in SUPPORT_MODELS}:
+    if provider not in {p for p, _ in SUPPORT_MODELS}:
         return False
     stamp = float(time.time() if now is None else now)
     # Includes a conservative output/system framing allowance. Not token billing.
-    size = len(prompt.encode('utf-8')) + 8192 + ((image_bytes + 2)//3)*4
+    size = len(prompt.encode('utf-8')) + 8192
     if len(prompt.encode('utf-8')) > MAX_PROMPT_BYTES:
         return False
     with store.connect() as con:

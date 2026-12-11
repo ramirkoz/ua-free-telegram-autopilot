@@ -21,9 +21,6 @@ class OpenRouterModel:
     context_length: int
     quality: int
     free: bool
-    image_input: bool = False
-    image_price: float = math.inf
-    request_price: float = math.inf
 
     @property
     def blended_price_million(self) -> float:
@@ -116,9 +113,6 @@ def _parse(payload: object) -> tuple[OpenRouterModel, ...]:
             context_length=context,
             quality=_quality_hint(model_id, name),
             free=prompt == 0.0 and completion == 0.0,
-            image_input=isinstance(architecture.get("input_modalities"), list) and "image" in architecture["input_modalities"],
-            image_price=_price(pricing.get("image")),
-            request_price=_price(pricing.get("request")),
         ))
     if not rows:
         raise RuntimeError("OpenRouter не повернув придатних текстових моделей.")
@@ -139,9 +133,6 @@ def _load_cache() -> tuple[OpenRouterModel, ...]:
             context_length=int(row.get("context_length") or 0),
             quality=_quality_hint(str(row["id"]), str(row.get("name") or row["id"])),
             free=bool(row.get("free", False)),
-            image_input=bool(row.get("image_input", False)),
-            image_price=_price(row.get("image_price")),
-            request_price=_price(row.get("request_price")),
         ) for row in rows if isinstance(row, dict) and _chat_compatible_id(str(row.get("id") or "")))
     except Exception:
         return ()
@@ -156,9 +147,6 @@ def _save_cache(rows: tuple[OpenRouterModel, ...]) -> None:
             "completion_price": row.completion_price,
             "context_length": row.context_length,
             "free": row.free,
-            "image_input": row.image_input,
-            "image_price": row.image_price if math.isfinite(row.image_price) else None,
-            "request_price": row.request_price if math.isfinite(row.request_price) else None,
         }
         for row in rows
     ]}
@@ -360,39 +348,3 @@ def candidate_model_ids_for_task(
             force=force,
         )
     )
-
-
-
-# 2.4.13: separate, capability-filtered live catalog. Never read a legacy
-# text cache (its missing image capability fields mean unknown, not false).
-_VISION_ROWS: tuple[OpenRouterModel, ...] = ()
-_VISION_AT = 0.0
-_VISION_REFRESH_LOCK = threading.Lock()
-
-def vision_catalog(*, timeout: float = 12.0) -> tuple[OpenRouterModel, ...]:
-    global _VISION_ROWS, _VISION_AT
-    with _VISION_REFRESH_LOCK:
-        now = time.monotonic()
-        if _VISION_AT and now - _VISION_AT < (1800 if _VISION_ROWS else 120):
-            return _VISION_ROWS
-        try:
-            response = fetch_url(
-                "https://openrouter.ai/api/v1/models?input_modalities=image%2Ctext&output_modalities=text",
-                headers={"Accept": "application/json"}, timeout=timeout,
-                max_bytes=12 * 1024 * 1024, allowed_content_types={"application/json"},
-                max_redirects=0, allow_http_errors=True,
-            )
-            if response.status >= 400:
-                raise RuntimeError("vision catalog HTTP error")
-            # Require declared text output and image input, not model-name heuristics.
-            payload = response.json()
-            data = payload.get("data", []) if isinstance(payload, dict) else []
-            rows = _parse({"data": [r for r in data if isinstance(r, dict)
-                and isinstance(r.get("architecture"), dict)
-                and "text" in (r["architecture"].get("output_modalities") or [])
-                and "image" in (r["architecture"].get("input_modalities") or [])]})
-            _VISION_ROWS = tuple(r for r in rows if r.image_input)
-        except Exception:
-            _VISION_ROWS = ()
-        _VISION_AT = time.monotonic()
-        return _VISION_ROWS
