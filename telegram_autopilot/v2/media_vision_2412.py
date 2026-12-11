@@ -300,3 +300,29 @@ def review_prepared(store,channel,article,items):
         return reason
     finally:
         _SLOT.release()
+
+
+def retry_legacy_no_model_once(store, started_at):
+    """Advance only the old 2.4.12 transient READY clock, never delivery state.
+
+    Runs AFTER normal startup freshness fence. Every candidate still traverses
+    ordinary publication source/date/reader/dedupe/player/visual gates.
+    No replay of attempted or acknowledged deliveries and no retry-count reset.
+    """
+    with store.transaction() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM meta WHERE key='vision_retry_2413'").fetchone():
+            return 0
+        count=con.execute("""UPDATE articles SET next_retry_at=?
+            WHERE stage='READY' AND decision='PUBLISH' AND blocked_by='MEDIA'
+              AND last_error_code='VISION_NO_CAPABLE_MODEL' AND next_retry_at<>''
+              AND datetime(next_retry_at)>datetime(?)
+              AND COALESCE(published_at,'')='' AND COALESCE(telegram_message_id,'')=''
+              AND COALESCE(article_layout_json,'') NOT LIKE '%telegram_delivery%'
+              AND EXISTS(SELECT 1 FROM channels c WHERE c.id=articles.channel_id AND c.enabled=1)
+              AND EXISTS(SELECT 1 FROM sources s WHERE s.id=articles.source_id AND s.enabled=1)
+              AND NOT EXISTS(SELECT 1 FROM publication_delivery_journal d WHERE d.article_id=articles.id)
+              AND NOT EXISTS(SELECT 1 FROM delivery_receipt_archive d WHERE d.article_id=articles.id)""",
+            (started_at,started_at)).rowcount
+        con.execute("INSERT INTO meta(key,value) VALUES('vision_retry_2413',?)",(started_at,))
+        return count
