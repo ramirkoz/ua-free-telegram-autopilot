@@ -45,7 +45,7 @@ def test_opt_in_path_receipts_and_no_repeat(tmp_path,monkeypatch):
         raw={'editorial_selector':json.dumps(brief(p._source(a))), 'writer':text,'reader_gate':json.dumps(verdict())}[purpose]
         if kw.get('validator'):kw['validator'](raw)
         if purpose!='writer': assert kw['json_mode'] is True
-        return AIResult(raw,'openrouter','fixture','fixture')
+        return AIResult(raw,'openrouter','openai/gpt-6-luna','fixture')
     g=Mock();g.run.side_effect=run;eng=EditorialEngine(store,g)
     # Test the actual process_article entry point, not just detached helpers.
     out=eng.process_article(a['id'])
@@ -108,25 +108,30 @@ def test_reviewer_replacement_retained_not_authorized(tmp_path,monkeypatch):
     store,ch,a,text=case(tmp_path)
     quote=text.split('.')[0]+'.'
     v=verdict();v['checks']['lead']=False
-    v.update(verdict='fix',issues=[dict(type='lost_lead',quote=quote,replacement=quote+' У кіно.')],reason_uk='Потрібна правка першого речення.')
-    calls=[]
+    v.update(verdict='fix',issues=[dict(type='lost_lead',quote=quote,replacement='NEVER_PUBLISH_THIS_REVIEWER_PROSE')],reason_uk='Потрібна правка першого речення.')
+    calls=[]; revised=text+' Перевірений текст.'
     def run(prompt,**kw):
         purpose=kw['purpose'];calls.append(purpose)
-        raw={'editorial_selector':json.dumps(brief(p._source(a))), 'writer':text,'reader_gate':json.dumps(v)}[purpose]
+        if purpose=='final_editor':
+            assert 'NEVER_PUBLISH_THIS_REVIEWER_PROSE' not in prompt
+            raw=revised
+        elif purpose=='reader_gate': raw=json.dumps(v if calls.count('reader_gate')==1 else verdict())
+        else: raw={'editorial_selector':json.dumps(brief(p._source(a))), 'writer':text}[purpose]
         if kw.get('validator'):kw['validator'](raw)
-        return AIResult(raw,'openrouter','fixture','fixture')
+        return AIResult(raw,'openrouter','openai/gpt-6-luna','fixture')
     g=Mock();g.run.side_effect=run;eng=EditorialEngine(store,g)
-    # Isolate the patch transaction; real full QA exercised in process_article test.
     monkeypatch.setattr(p,'qa',lambda *a:())
+    monkeypatch.setattr('telegram_autopilot.v2.editorial._rc111_prepare_candidate',lambda c,a,t,**kw:t)
     selection=eng.select(ch,a)
     for _ in range(2):
-        with pytest.raises(p.ManualReview24,match='REPAIR_REQUIRES_SEMANTIC_ACCEPTANCE'):
-            eng.write(ch,a,selection)
-    assert calls==['editorial_selector','writer','reader_gate']
+        result=eng.write(ch,a,selection)
+        assert result.final_text==revised and result.model=='openai/gpt-6-luna'
+    assert calls==['editorial_selector','writer','reader_gate','final_editor','reader_gate']
     assert not p.acceptance(store,ch,a,text)
+    assert p.acceptance(store,ch,a,revised)
     with store.connect() as con:
-        assert con.execute("SELECT COUNT(*) FROM editorial_receipts_24 WHERE stage='repair_candidate'").fetchone()[0]==1
-        assert con.execute("SELECT COUNT(*) FROM editorial_receipts_24 WHERE stage='accepted'").fetchone()[0]==0
+        assert con.execute("SELECT COUNT(*) FROM editorial_receipts_24 WHERE stage='paid_repair_2416'").fetchone()[0]==1
+        assert con.execute("SELECT COUNT(*) FROM editorial_receipts_24 WHERE stage='accepted'").fetchone()[0]==1
 
 
 def test_additive_schema_default_off_and_idempotent(tmp_path):

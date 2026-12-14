@@ -35,7 +35,7 @@ def test_exact_bad_ready_overrides_cached_approval():
     g.run.assert_not_called()
 
 def test_old_accepted_rechecked_once_and_new_receipt_reused():
-    a=article('New origami lamp','A designer built a lamp using folded paper.'); text='Лампу зробили зі складеного паперу.'
+    a=article('New origami lamp','A designer built a lamp using folded paper.'); text='Лампу зробили зі складеного паперу.'; a.update(draft_text=text,ai_provider='openrouter',ai_model='openai/gpt-6-luna')
     g=Mock(); g.run.return_value=NS(text=json.dumps(dict(verdict='publish',checks={k:True for k in p.CHECKS},reason_uk='Незвичайний дизайн.',issues=[])))
     cache={}
     with patch.object(p,'lane',return_value='creative'),patch.object(p,'get_receipt',side_effect=lambda _,aid,stage,token:cache.get((stage,token))),patch.object(p,'put_receipt',side_effect=lambda _,aid,stage,token,payload:cache.__setitem__((stage,token),payload)):
@@ -57,7 +57,7 @@ def test_old_reader_digest_only_creative_changes(monkeypatch):
     assert cost.review_key(C,a,t)==new
 
 def test_no_story_terminal_for_ready():
-    a=article('A celebrity returns to the show','An ambiguous story that needs a review.'); text='Текст.'
+    a=article('A celebrity returns to the show','An ambiguous story that needs a review.'); text='Текст.'; a.update(draft_text=text,ai_provider='openrouter',ai_model='openai/gpt-6-luna')
     g=Mock(); g.run.return_value=NS(text=json.dumps(dict(verdict='reject',checks={k:k!='lead' for k in p.CHECKS},reason_uk='NO_STORY: особистий конфлікт',issues=[dict(type='other',quote=text,replacement='')])))
     with patch.object(p,'lane',return_value='creative'),patch.object(p,'get_receipt',return_value=None),patch.object(p,'put_receipt'):
         assert p.revalidate_ready_244(None,g,C,a,text).startswith('CREATIVE_NO_STORY_2415:')

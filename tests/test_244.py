@@ -82,7 +82,7 @@ def test_selector_policy_appended_after_custom():
 
 @pytest.mark.parametrize('old_verdict',['publish','reject','fix'])
 def test_old_ready_one_review(old_verdict):
-    cache={}; a=article('News','Source text, enough information to review.'); c=SimpleNamespace(id=2,policy='policy'); g=Mock();g.run.return_value=SimpleNamespace(text=json.dumps(verdict(old_verdict)))
+    cache={}; a=dict(article('News','Source text, enough information to review.'),draft_text='Текст.',ai_provider='openrouter',ai_model='openai/gpt-6-luna'); c=SimpleNamespace(id=2,policy='policy'); g=Mock();g.run.return_value=SimpleNamespace(text=json.dumps(verdict(old_verdict)))
     def get(_,aid,stage,token):return cache.get((aid,stage,token))
     def put(_,aid,stage,token,value):cache[(aid,stage,token)]=value
     with patch.object(pipeline,'lane',return_value='creative'),patch.object(pipeline,'get_receipt',side_effect=get),patch.object(pipeline,'put_receipt',side_effect=put):

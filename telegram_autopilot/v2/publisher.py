@@ -1176,6 +1176,10 @@ class Publisher:
                 event("media", "VIDEO_EXPECTED_BUT_NOT_FOUND", level=30, channel_id=channel_id, article_id=article_id, source_url=source_url)
 
         text = str(article["final_text"] or "").strip()
+        from .writing_quality_2416 import copy_issues
+        if defects:=copy_issues(text, str(article["raw_text"] or "")):
+            self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="COPY2416_FINAL",detail='; '.join(defects))
+            return "QUALITY_BLOCKED"
         if role244 and (reason244:=voice_issue(text)):
             self.store.block_article(article_id,blocked_by=BlockedBy.QUALITY,error_code="READY_POLICY_244",detail=reason244)
             return "QUALITY_BLOCKED"
