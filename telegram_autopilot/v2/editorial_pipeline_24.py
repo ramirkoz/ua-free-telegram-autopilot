@@ -173,6 +173,8 @@ def select_prompt(channel,article,source,*,owner_examples=None):
         from .editorial import MONITORING_EVENT_TYPES
         instructions+='\n'+REGIONAL_GUIDANCE
         instructions+='\nДля publish: event_type (один із '+', '.join(MONITORING_EVENT_TYPES)+'), settled (JSON true/false). supporting_facts і must_keep — масиви (можуть бути []); кожен факт має evidence. Використовуй ID E0001, E0002 тощо саме з SOURCE; не вигадуй ID.'
+    instructions+='\nОстаточний формат: JSON без Markdown. Для reject поверни лише decision=reject, reason_uk і reject_code з дозволеного переліку (other, якщо жоден не підходить). Для publish усі поля з контракту обов’язкові, включно з доказами; не змішуй два формати.'
+    if role=='regional': instructions+=' Для publish обов’язкові event_type з наведеного переліку та settled (true/false), не пропускай їх.'
     data=dict(title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=numbered_source(source))
     if role=='regional' and (community:=verified_community(article)): data['verified_community']=community+' громада'
     if owner_examples: data['owner_examples']=owner_examples

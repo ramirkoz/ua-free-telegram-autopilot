@@ -187,6 +187,7 @@ def build_media_bundle(article: Mapping[str, Any] | Any, *, max_items: int = 24)
 def build_publication_media_bundle(
     channel: ChannelConfig, article: Mapping[str, Any] | Any, *,
     excluded_urls: set[str] | None = None,
+    prefer_provenance: bool = True,
 ) -> MediaBundle:
     """Build the validated publication media set.
 
@@ -270,6 +271,19 @@ def build_publication_media_bundle(
             drop_reasons = tuple(sorted(counts.items()))
 
         from ..source_media_2357 import choose_editorial_media
+        # Do not discard the last independently proven candidate just because
+        # an unproven image ranks higher. The final exact gate remains mandatory.
+        # Legacy/partial delivery can retain the original ranking for reconciliation.
+        proof_keys = {(k,u) for k,u,_ in raw.provenance}
+        if prefer_provenance and raw.source_kind != "telegram" and proof_keys:
+            from ..media_provenance_2414 import asset_key
+            proven = [x for x in candidates if x is not None and asset_key(x.kind,x.url) in proof_keys]
+            dropped = len(candidates)-len(proven)
+            if dropped:
+                counts = dict(drop_reasons)
+                counts["unproven_before_lead_2418"] = dropped
+                drop_reasons = tuple(sorted(counts.items()))
+            candidates = proven
         original_candidate_count = len(candidates)
         validated_images = [x for x in candidates if x.kind == "image"]
         candidates = choose_editorial_media(candidates,
@@ -296,7 +310,8 @@ def build_publication_media_bundle(
         player = getattr(prepared, 'primary_video', None)
         if not any(x.kind=='video' for x in candidates) and player is not None and player.kind=='iframe':
             player_url = canonical_video_url(player.url)
-            if player_url and player_url == canonical_video_url(video_link):
+            if (player_url and player_url == canonical_video_url(video_link)
+                    and (not prefer_provenance or not proof_keys or ("video",player_url) in proof_keys)):
                 candidates = [MediaItem('video',player_url)]
                 fallback_items = ()
         seen: set[str] = set()

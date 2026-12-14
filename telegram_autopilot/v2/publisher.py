@@ -292,9 +292,21 @@ class Publisher:
             for key in ("featured", "featured_meta", "featured_video", "blocks", "page_image_assets", "video_links", "video_embed_count", "gallery_detected", "article_identity", "media_diagnostics", "media_provenance_2414"):
                 if key in layout:
                     existing_layout[key] = layout[key]
-            if force_provenance and not layout.get("media_provenance_2414"):
-                return article,current,"provenance_unverified"
             existing_layout.pop("video_source_snapshot_2381", None)
+            if force_provenance:
+                from ..media_provenance_2414 import KEY, evidence_for, receipt, filter_bundle
+                # Keep exact item-level feed evidence across HTML refresh; do
+                # not carry over old page evidence or infer proof from a URL.
+                feed=[p for p in evidence_for(article) if p[2] in {"RSS_ITEM_IMAGE","RSS_ITEM_VIDEO"}]
+                existing_layout[KEY]=list(layout.get(KEY) or [])[:2]
+                if feed:
+                    existing_layout[KEY].append(receipt(source_url,str(article["title"] or ""),feed))
+                trial=dict(article)
+                trial.update(media_json=json.dumps(candidates[:24],ensure_ascii=False),
+                             article_layout_json=json.dumps(existing_layout,ensure_ascii=False))
+                checked=filter_bundle(build_publication_media_bundle(channel,trial,excluded_urls=excluded_urls),excluded_urls)
+                if not checked.count or checked.media_validation_error:
+                    return article,checked,"provenance_unverified"
             existing_layout["media_page_recovered"] = True
             self.store.update_article(
                 int(article["id"]), media_json=json.dumps(candidates[:24], ensure_ascii=False),
@@ -304,6 +316,8 @@ class Publisher:
             if updated is None:
                 return article, current, "storage_missing"
             recovered = build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
+            if force_provenance:
+                recovered=filter_bundle(recovered,excluded_urls)
             if not recovered.count:
                 return updated, recovered, "filtered_by_media_policy"
             return updated, recovered, "recovered"
@@ -1075,24 +1089,25 @@ class Publisher:
             self.store.recurrent_web_media_urls(article_id)
             if channel.mode == ChannelMode.EDITORIAL else set()
         )
+        partial=bool((self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"))
         if recurring:
             event(
                 "media", "repeated site-wide media excluded",
                 level=30, channel_id=channel_id, article_id=article_id,
                 repeated_count=len(recurring),
             )
-            bundle = build_publication_media_bundle(channel, article, excluded_urls=recurring)
+            bundle = build_publication_media_bundle(channel, article, excluded_urls=recurring, **({"prefer_provenance":False} if partial else {}))
         else:
-            bundle = build_publication_media_bundle(channel, article)
+            bundle = build_publication_media_bundle(channel, article, **({"prefer_provenance":False} if partial else {}))
         from ..media_provenance_2414 import filter_bundle
-        if bundle.source_kind!="telegram" and (bundle.count or bundle.video_links or bundle.video_link) and not filter_bundle(bundle,recurring).count and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"):
-            article,bundle,provenance_recovery=self._recover_missing_source_media(channel,article,source_url,recurring,force_provenance=True)
-            event("media","2414 legacy source provenance refresh",channel_id=channel_id,article_id=article_id,outcome=provenance_recovery)
-        if (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids") and bundle.source_kind!="telegram" and filter_bundle(bundle,recurring).items!=bundle.items:
+        filtered=filter_bundle(bundle,recurring)
+        if partial and bundle.source_kind!="telegram" and filtered.items!=bundle.items:
             self.store.publication_backoff(article_id,blocked_by=BlockedBy.MEDIA,error_code="MEDIA_PROVENANCE_PARTIAL_DELIVERY",detail="Existing partial delivery requires exact media list",retry_seconds=None,count_attempt=False)
             return "MEDIA_PROVENANCE_PARTIAL_DELIVERY"
-        bundle=filter_bundle(bundle,recurring)
-        if channel.policy.normalized_media_policy() == "required" and not bundle.count:
+        needs_refresh=(channel.policy.normalized_media_policy()=="required" or bundle.count or bundle.video_links or bundle.video_link)
+        bundle=filtered
+        # A single source refresh per attempt; success means final proof survived.
+        if not partial and bundle.source_kind!="telegram" and needs_refresh and not bundle.count:
             article, bundle, recovery_outcome = self._recover_missing_source_media(channel, article, source_url, recurring,force_provenance=True)
             event("media", "source page media recovery", channel_id=channel_id,
                   article_id=article_id, outcome=recovery_outcome,

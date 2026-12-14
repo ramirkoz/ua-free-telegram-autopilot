@@ -395,12 +395,21 @@ def _enrich_article(item: CollectedArticle, *, timeout: float = 12.0, reader_fal
             item.raw_text = extracted.text
         if extracted.layout_json:
             from .video_recovery_2381 import merge_rss_video_layout
-            from .media_provenance_2414 import KEY, same_page
+            from .media_provenance_2414 import KEY, same_page, same_headline, page_receipt
             previous=json.loads(item.article_layout_json or "{}")
             enriched=json.loads(merge_rss_video_layout(extracted.layout_json,item.article_layout_json))
             # The media proof is invalid if an HTTP redirect reached another story.
             if not same_page(item.url,getattr(response,"final_url",None)):enriched.pop(KEY,None)
-            else:enriched[KEY]=list(enriched.get(KEY) or [])+list(previous.get(KEY) or [])[:1]
+            else:
+                records=list(enriched.get(KEY) or [])
+                # The stored headline is often the RSS headline, while the HTML
+                # title includes the publisher suffix. Re-read the ORIGINAL HTML
+                # with the stored headline, never relabel an existing receipt.
+                if item.title and item.title != "Без заголовка" and not any(
+                    isinstance(r,dict) and r.get("assets") and same_headline(item.title,r.get("headline")) for r in records
+                ):
+                    records=[page_receipt(html,item.url,item.title)]
+                enriched[KEY]=records[:2]+list(previous.get(KEY) or [])[:1]
             item.article_layout_json=json.dumps(enriched,ensure_ascii=False,separators=(",",":"))
         if (not item.title or item.title == "Без заголовка") and extracted.title:
             item.title = extracted.title

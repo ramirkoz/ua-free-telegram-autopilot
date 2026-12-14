@@ -1,4 +1,4 @@
-UA FREE Telegram Autopilot V2 2.4.17 — Editorial Value Gate
+UA FREE Telegram Autopilot V2 2.4.18 — Publication Provenance Recovery
 Зупиніть попередню програму. Розпакуйте в нову папку, перенесіть Data і Tools, збережіть резервну копію.
 MediaEngine, встановлений у 2.4.6, повторно не завантажуйте. Лише якщо його немає, запустіть Tools\MediaEngine\Install.cmd.
 Запустіть UA_FREE_Telegram_Autopilot.exe.
