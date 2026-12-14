@@ -10,10 +10,10 @@ from typing import Any
 POLICY_VERSION = '24-stage1'
 LANES = {
     'science': (
-        'CTRL+UA: технології, інженерія, ШІ, робототехніка, космічні технології, енергетика, '
+        'CTRL+UA: Тематичність є обов’язковою. Технології, інженерія, ШІ, робототехніка, космічні технології, енергетика, '
         'обчислення, кібербезпека та суттєві нові наукові результати. '
         'Не беремо природні цікавинки, звичайні рекорди тварин, побутові поради, '
-        'довідки без новизни, рутинні товари чи звичайне планування житла (Restoration). '
+        'довідки без новизни, рутинні товари чи звичайне планування житла (Restoration), SlutWalk Miami без технологічного ядра. '
         'Не вимагай світового прориву. Передавай істотну невизначеність природною атрибуцією, '
         'без шаблонних застережень.'
     ),
@@ -45,9 +45,6 @@ COMMON = (
 
 
 def lane_policy(lane: str) -> str:
-    if lane == 'science':
-        from .editorial_policy_2420 import RULE
-        return LANES[lane]+' '+RULE
     return LANES.get(lane, '')
 
 
@@ -158,6 +155,11 @@ def writer_prompt(channel, lane, *, source_name, title, source, hard, angle='',
         'Оригінальні імперські одиниці залиш точними для конвертації кодом. '
         'Не замінюй унікальний виріб словом «одноразовий». Не вигадуй розшифрування скорочень.'
     )
+    from .editorial_style_2421 import writer_rules
+    if lane == 'science':
+        from .editorial_policy_2420 import RULE
+        policy_context=(*policy_context,RULE)
+    policy_context=(*policy_context,writer_rules(lane,channel,{},hard))
     operator = _join_unique((p.purpose, p.writing_rules, p.style_rules, p.writer_extra_prompt))
     instructions = _join_unique((task, COMMON, voice,
         f'Жорстка верхня межа {hard} символів. Це не мінімум: не добирай обсяг водою. '
@@ -206,6 +208,8 @@ def reader_prompt(lane, title, source, text, *, hook='', creative=False, verifie
     elif lane=='science':
         from .editorial_policy_2420 import LEGACY_REVIEW_RULE
         rules.append(LEGACY_REVIEW_RULE)
+    from .editorial_style_2421 import review_rules
+    rules.append(review_rules(lane))
     # Delimit untrusted content. Deterministic nonce derived from all inputs,
     # rehash if it occurs in the supplied data.
     data = '\0'.join((title, source, text, hook)); nonce = hashlib.sha256(data.encode()).hexdigest()[:16]

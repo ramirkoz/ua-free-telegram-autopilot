@@ -18,6 +18,8 @@ from .editorial_policy_2415 import REVISION as CREATIVE_REVISION, RULE as CREATI
 from .writing_quality_2416 import REVISION as COPY_REVISION, WRITING_RULE, copy_issues, diagnostics, paid_copy_identity
 from .editorial_policy_2420 import REVISION as SCIENCE_REVISION, RULE as SCIENCE_RULE, REVIEW_RULE as SCIENCE_REVIEW, source_reason as science_reason_2420
 
+from .editorial_style_2421 import REVISION as STYLE_REVISION, writer_rules as newsroom_writer, review_rules as newsroom_review, hard_issues as newsroom_issues, inspect_spelling
+
 VERSION = '24-release-v1'  # Existing accepted/carryover receipts remain readable.
 
 class ManualReview24(Exception):
@@ -41,7 +43,7 @@ class StoryBrief:
 def lane(channel):
     # New path uses an explicitly configured role. No channel-id fallback.
     from .editorial_human_calibration_236 import _role
-    if str(channel.mode)=='monitoring' and getattr(channel,'pipeline_v3','off')=='on':
+    if str(getattr(channel,'mode',''))=='monitoring' and getattr(channel,'pipeline_v3','off')=='on':
         return 'regional'
     return _role(channel)
 
@@ -220,8 +222,8 @@ def brief_for(store,channel,article):
 
 
 def writer_prompt(channel,article,source,brief,hard):
-    rules='\n'.join((COMMON,'Напиши готовий український Telegram-пост. Перше речення — головний факт; далі тільки необхідні подробиці. Не реферуй, не дописуй воду, не переоцінюй тему. Для дизайну поясни незвичайну ідею, не перелічуй каталог характеристик. Збережи всі must_keep, істотні умови та невизначеність. Не вигадуй розшифрування скорочень. Не додавай футера.',
-        'Максимум '+str(hard)+' символів, мінімуму заради обсягу немає. Поверни лише текст.',
+    rules='\n'.join((COMMON,'Напиши готову українську Telegram-новину. Перше речення — головний факт; далі розкрий підтверджений механізм, цікавий контекст та результат. Не реферуй, не дописуй воду, не переоцінюй тему. Для дизайну поясни незвичайну ідею, не перелічуй каталог характеристик. Збережи всі must_keep, істотні умови та невизначеність. Не вигадуй розшифрування скорочень. Не додавай футера.',
+        'Жорсткий максимум '+str(hard)+' символів. Не скорочуй змістовну історію заради стислості і не добирай обсяг штучно. Поверни лише текст.',
         ('Спочатку місцева подія і наслідки, точна географія, час, адреси, маршрути, атрибуція. Одне завершене речення достатнє. ' if lane(channel)=='regional' else '')+'Сумісні правила стилю оператора: '+channel.policy.writing_rules+'\n'+channel.policy.style_rules+'\n'+channel.policy.writer_extra_prompt))
     from .source_attribution import source_body_context_name
     named=source_body_context_name(channel,article)
@@ -235,11 +237,12 @@ def writer_prompt(channel,article,source,brief,hard):
     if lane(channel)=='regional':
         rules += '\n'+REGIONAL_GUIDANCE
         if community:=verified_community(article): rules+='\nПідтверджена назва громади з реєстру джерел: '+community+' громада. Назви її у відповідному відмінку, не замінюй назву містом.'
+    rules += '\n'+newsroom_writer(lane(channel),channel,article,hard)
     return _block(rules,title=str(field(article,'title')),source=source,source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),source_name=named)
 
 
 CHECKS=('lead','grounded','complete','natural_ukrainian','no_padding')
-def parse_review(raw,text):
+def parse_review(raw,text,*,spelling_words=()):
     obj=json.loads(raw)
     if not isinstance(obj,dict): raise ValueError('REVIEW24_OBJECT')
     # A legacy key is an alias only; no missing verdict or checks are inferred.
@@ -251,6 +254,10 @@ def parse_review(raw,text):
     if not isinstance(checks,dict) or set(checks)!=set(CHECKS) or any(type(x) is not bool for x in checks.values()): raise ValueError('REVIEW24_CHECKS')
     if not isinstance(issues,list) or len(issues)>6: raise ValueError('REVIEW24_ISSUES')
     if v=='publish':
+        if spelling_words:
+            ok=obj.get('spelling_ok')
+            if not isinstance(ok,list) or any(not isinstance(w,str) for w in ok) or sorted(ok)!=sorted(spelling_words):
+                raise ValueError('REVIEW2421_SPELLING_NOT_ADJUDICATED')
         from .editorial_policy_2390 import contradiction
         from .editorial_voice_2392 import contradictory_approval
         if not all(checks.values()) or issues or contradiction(reason) or contradictory_approval(reason) or reason.strip().upper().startswith('NO_STORY:'): raise ValueError('REVIEW24_CONTRADICTION')
@@ -267,11 +274,19 @@ def parse_review(raw,text):
     return {**obj,'reason_uk':reason}
 
 
-def review_prompt(article,source,brief,text,channel=None):
+def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     role=lane(channel) if channel is not None else ''
     policy={'regional':'Відхиляй оперативні статуси, не вимагай розважальності; підтверджені наслідки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
     rules=COMMON+'\n'+policy+'\nПеревір POST незалежно. Збережи дату події, річницю, істотні факти й невизначеність. Оціни, чи написано самостійним голосом редакції. Перевір природність української, цілісність речень, логіку викладу та відсутність кальок, іншомовних уламків і службових фактчек-застережень. Ти контролер, не автор. Атрибуцію залиш природною. Якщо немає редакційної цінності, verdict=reject, lead=false, reason_uk почни NO_STORY:, issues містить унікальну цитату POST. Не ремонтуй слабку тему. lead: головний факт на початку; grounded: факти підтримані SOURCE; complete: умови та must_keep збережені; natural_ukrainian: природна мова; no_padding: без води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки evidence — дослівний уривок SOURCE (12–320 символів). Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement завжди порожній рядок; не пиши заміну. Для пропущеного факту вкажи найближче речення та evidence. Для publish усі true та issues=[]. Лише завершений JSON, не Markdown; поле verdict, не decision.'
-    return _block(rules,source=source,title=str(field(article,'title')),source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),post=text)
+    rules+='\n'+newsroom_review(role)
+    if spelling and spelling.get('words'):
+        rules+='\nЯкщо verdict=publish, додай spelling_ok: масив усіх точних слів з local_spelling.words, які після перевірки контексту справді нормативні або є коректними назвами/термінами. Якщо хоча б одне слово помилкове — fix, natural_ukrainian=false, issues із точною цитатою. Не підтверджуй помилку формально.'
+    return _block(rules,source=source,title=str(field(article,'title')),source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),post=text,local_spelling=spelling or {'state':'NOT_CHECKED','words':[]})
+
+def checked_review_prompt(article,source,brief,text,channel):
+    spelling=inspect_spelling(text) if lane(channel) in ('science','creative','regional') else {'state':'NOT_APPLICABLE','words':[]}
+    event('editorial','2421 spelling diagnostics',channel_id=channel.id,article_id=int(field(article,'id')),state=spelling['state'],candidate_count=len(spelling['words']))
+    return review_prompt(article,source,brief,text,channel,spelling=spelling),tuple(spelling['words'])
 
 
 def repair_exact(text,issues):
@@ -325,16 +340,16 @@ def write(engine,channel,article,selection,hard):
     # Preserve the draft for a manual decision; never regenerate it on QA failure.
     store.update_article(aid,draft_text=draft)
     draft_issues=(*qa(channel,article,text), *(('COPY2416_HARD_LENGTH',) if len(text)>hard else ()))
-    revision=(COPY_REVISION, CREATIVE_REVISION) if lane(channel)=='creative' else (COPY_REVISION, SCIENCE_REVISION) if lane(channel)=='science' else (COPY_REVISION,)
+    revision=(COPY_REVISION, STYLE_REVISION, CREATIVE_REVISION) if lane(channel)=='creative' else (COPY_REVISION, STYLE_REVISION, SCIENCE_REVISION) if lane(channel)=='science' else (COPY_REVISION, STYLE_REVISION)
     review_token=key(channel,article,'review_244',asdict(brief),text,*revision)
     if draft_issues:
         review_token=key(channel,article,'review_244',asdict(brief),text,'local_qa_2411',tuple(str(i) for i in draft_issues),*revision)
     rv=get_receipt(store,aid,'review',review_token)
     if rv is None:
-        prompt=review_prompt(article,source,brief,text,channel)
+        prompt,spelling_words=checked_review_prompt(article,source,brief,text,channel)
         if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:240] for i in draft_issues[:4]))+'. Не повертай publish для невиправленої чернетки. Якщо тему можна зберегти, поверни fix з точним quote, порожнім replacement та evidence з SOURCE; не вигадуй факти.\n'+prompt
         def validate_review(raw):
-            parsed=parse_review(raw,text)
+            parsed=parse_review(raw,text,spelling_words=spelling_words)
             if draft_issues and parsed['verdict']=='publish':
                 raise ValueError('REVIEW24_LOCAL_QA_UNRESOLVED')
             return parsed
@@ -354,7 +369,7 @@ def write(engine,channel,article,selection,hard):
         candidate=get_receipt(store,aid,'paid_repair_2416',repair_token)
         if candidate is None:
             prompt=writer_prompt(channel,article,source,brief,hard).split('\nSOURCE:\n',1)[0]
-            prompt=_block(prompt+'\nВиправ чернетку за діагностикою. Перепиши зв’язно, не копіюй коментарі контролера, зберігай усі факти SOURCE. Поверни лише повний готовий текст.',source=source,brief=asdict(brief),draft=text,diagnostics=diagnostics(rv))
+            prompt=_block(prompt+'\nВиправ конкретний недолік за діагностикою. Перепиши зв’язно і грамотно, не копіюй коментарі контролера, не скорочуй змістовні абзаци, зберігай механізм, результат та усі істотні факти SOURCE. Поверни лише повний готовий текст.',source=source,brief=asdict(brief),draft=text,diagnostics=diagnostics(rv))
             r=engine.gateway.run(prompt,purpose='final_editor',max_output_tokens=1200,timeout_seconds=60)
             revised=_rc111_prepare_candidate(channel,article,r.text,hard_max_chars=hard,min_chars=0,truncate=False)
             from .publication_markup_2347 import normalize_plaintext_markup_2347
@@ -373,11 +388,15 @@ def write(engine,channel,article,selection,hard):
         text=candidate['text']
         if not text or text==draft or len(text)>hard or qa(channel,article,text):
             raise ManualReview24('PAID_REPAIR_2416_QA')
-        confirmation_token=key(channel,article,'repair_review_2416',repair_token,text)
+        if lane(channel) in ('science','creative') and rv['issues'] and all(i.get('type')=='calque' for i in rv['issues']):
+            from .full_story_2357 import final_story_loss_2357
+            if issue:=final_story_loss_2357(draft,text,hard): raise ManualReview24(issue)
+        confirmation_token=key(channel,article,'repair_review_2416',repair_token,text,STYLE_REVISION)
         confirmation=get_receipt(store,aid,'repair_review',confirmation_token)
         if confirmation is None:
-            r=engine.gateway.run(review_prompt(article,source,brief,text,channel),validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
-            confirmation=parse_review(r.text,text)
+            prompt,spelling_words=checked_review_prompt(article,source,brief,text,channel)
+            r=engine.gateway.run(prompt,validator=lambda raw:parse_review(raw,text,spelling_words=spelling_words),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
+            confirmation=parse_review(r.text,text,spelling_words=spelling_words)
             put_receipt(store,aid,'repair_review',confirmation_token,confirmation)
         confirmation=parse_review(json.dumps(confirmation,ensure_ascii=False),text)
         if confirmation['verdict']!='publish':
@@ -394,7 +413,7 @@ def write(engine,channel,article,selection,hard):
         detail='; '.join(str(i)[:240] for i in final_issues[:3]) or 'HARD_LENGTH'
         event('editorial','2411 final QA detail',channel_id=channel.id,article_id=aid,issues=detail)
         raise ManualReview24('FINAL_QA: '+detail)
-    put_receipt(store,aid,'accepted',key(channel,article,'accepted',text),{'reason':rv['reason_uk'],'review_digest':review_token,'policy_244':True,'copy_revision':COPY_REVISION,'copy_provider':cached['provider'],'copy_model':cached['model'],**({'creative_revision':CREATIVE_REVISION} if lane(channel)=='creative' and rv['verdict']=='publish' else {}),**({'science_revision':SCIENCE_REVISION} if lane(channel)=='science' and rv['verdict']=='publish' else {})})
+    put_receipt(store,aid,'accepted',key(channel,article,'accepted',text),{'reason':rv['reason_uk'],'review_digest':review_token,'policy_244':True,'copy_revision':COPY_REVISION,'style_revision':STYLE_REVISION,'copy_provider':cached['provider'],'copy_model':cached['model'],**({'creative_revision':CREATIVE_REVISION} if lane(channel)=='creative' and rv['verdict']=='publish' else {}),**({'science_revision':SCIENCE_REVISION} if lane(channel)=='science' and rv['verdict']=='publish' else {})})
     return EditorialOutcome(Decision.PUBLISH,reason=selection.reason,angle=selection.angle,fit_score=selection.fit_score,draft_text=draft,final_text=text,provider=cached['provider'],model=cached['model'])
 
 
@@ -491,6 +510,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     token=key(channel,article,'accepted',text)
     if issue:=science_reason_2420(lane(channel),article): return issue
     accepted=get_receipt(store,aid,'accepted',token)
+    if issues:=newsroom_issues(text,str(field(article,'raw_text'))): return issues[0]
     if issues:=copy_issues(text, str(field(article,'raw_text'))): return issues[0]
     if issue:=copy_issue(article,text): return issue
     if issue:=creative_reason_2415(lane(channel),article,text): return issue
@@ -499,7 +519,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     if lane(channel)=='regional' and (issue:=regional_reason(article,text)): return issue
     creative=lane(channel)=='creative'
     science=lane(channel)=='science'
-    if accepted and accepted.get('policy_244') and accepted.get('copy_revision')==COPY_REVISION and paid_copy_identity(accepted.get('copy_provider'),accepted.get('copy_model')) and (not creative or accepted.get('creative_revision')==CREATIVE_REVISION) and (not science or accepted.get('science_revision')==SCIENCE_REVISION): return ''
+    if accepted and accepted.get('policy_244') and accepted.get('copy_revision')==COPY_REVISION and accepted.get('style_revision')==STYLE_REVISION and paid_copy_identity(accepted.get('copy_provider'),accepted.get('copy_model')) and (not creative or accepted.get('creative_revision')==CREATIVE_REVISION) and (not science or accepted.get('science_revision')==SCIENCE_REVISION): return ''
     if lane(channel)=='regional' and accepted and str(accepted.get('reason','')).startswith('verified deterministic '):
         return regional_reason(article,text) or voice_issue(text)
     if issue:=voice_issue(text): return issue
@@ -517,11 +537,12 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     try: brief=brief_for(store,channel,article)
     except (ManualReview24,ValueError):
         brief=StoryBrief('publish','carryover','','',(),(),{},'','none')
-    review_token=key(channel,article,'ready_policy_244',text,COPY_REVISION,*((CREATIVE_REVISION,) if creative else (SCIENCE_REVISION,) if science else ()))
+    review_token=key(channel,article,'ready_policy_244',text,COPY_REVISION,STYLE_REVISION,*((CREATIVE_REVISION,) if creative else (SCIENCE_REVISION,) if science else ()))
     previous=get_receipt(store,aid,'ready_policy_244',review_token)
     if previous is None:
-        r=gateway.run(review_prompt(article,source,brief,text,channel),validator=lambda raw:parse_review(raw,text),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
-        previous=parse_review(r.text,text)
+        prompt,spelling_words=checked_review_prompt(article,source,brief,text,channel)
+        r=gateway.run(prompt,validator=lambda raw:parse_review(raw,text,spelling_words=spelling_words),purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
+        previous=parse_review(r.text,text,spelling_words=spelling_words)
         put_receipt(store,aid,'ready_policy_244',review_token,previous)
     if previous['verdict']!='publish':
         if science and previous['verdict']=='reject' and previous['reason_uk'].upper().startswith('NO_STORY:'):
@@ -529,5 +550,5 @@ def revalidate_ready_244(store, gateway, channel, article, text):
         if creative and previous['verdict']=='reject' and previous['reason_uk'].upper().startswith('NO_STORY:'):
             return 'CREATIVE_NO_STORY_2415: '+previous['reason_uk']
         return 'READY_POLICY_244: '+previous['reason_uk']
-    put_receipt(store,aid,'accepted',token,{'reason':previous['reason_uk'],'policy_244':True,'copy_revision':COPY_REVISION,'copy_provider':provider,'copy_model':model,'review_digest':review_token,**({'creative_revision':CREATIVE_REVISION} if creative else {}),**({'science_revision':SCIENCE_REVISION} if science else {})})
+    put_receipt(store,aid,'accepted',token,{'reason':previous['reason_uk'],'policy_244':True,'copy_revision':COPY_REVISION,'style_revision':STYLE_REVISION,'copy_provider':provider,'copy_model':model,'review_digest':review_token,**({'creative_revision':CREATIVE_REVISION} if creative else {}),**({'science_revision':SCIENCE_REVISION} if science else {})})
     return ''

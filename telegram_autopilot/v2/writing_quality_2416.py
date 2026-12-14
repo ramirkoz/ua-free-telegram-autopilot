@@ -37,7 +37,8 @@ _META_DATE = re.compile(r'(?iu)(?:^|(?<=[.!?\n])\s*)точн\w*\s+дат\w*\s+(?
 def copy_issues(text, source=''):
     text = str(text or '')
     source = str(source or '')
-    issues = []
+    from .editorial_style_2421 import hard_issues
+    issues = list(hard_issues(text,source))
     unquoted = re.sub(r'«[^»]*»|“[^”]*”|"[^"\n]*"', '', text)
     if _META_DATE.search(unquoted):
         issues.append('COPY2417_INTERNAL_DATE_CAVEAT')
