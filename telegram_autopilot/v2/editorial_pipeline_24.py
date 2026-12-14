@@ -187,11 +187,15 @@ def choose(engine,channel,article):
         return EditorialOutcome(Decision.REJECT,reason=reason,fit_score=0)
     source=_bounded_source(article); aid=int(field(article,'id')); token=key(channel,article,'brief'); regional=lane(channel)=='regional'
     cached=get_receipt(engine.store,aid,'brief',token)
+    if cached is not None and lane(channel)=='creative' and cached.get('creative_revision')!=CREATIVE_REVISION:
+        old_brief=parse_brief(cached['raw'],source,regional=regional)
+        if old_brief.decision=='publish': cached=None
     if cached is None:
         context,diag=owner_context(lane(channel),article,source)
         event('editorial','editorial engine 248 advisory',channel_id=channel.id,article_id=aid,**diag)
         r=engine.gateway.run(select_prompt(channel,article,source,owner_examples=context),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
         brief=parse_brief(r.text,source,regional=regional); cached={'raw':r.text,'provider':r.provider,'model':r.model}
+        if lane(channel)=='creative': cached['creative_revision']=CREATIVE_REVISION
         put_receipt(engine.store,aid,'brief',token,cached)
     else: brief=parse_brief(cached['raw'],source,regional=regional)
     if regional and brief.decision=='publish' and brief.event_type in (channel.policy.blocked_event_types() | {'alert_threat','attack_in_progress','private_ad','missing_person','repost','ritual'}):
@@ -286,6 +290,8 @@ def qa(channel,article,text):
 def write(engine,channel,article,selection,hard):
     from .editorial import EditorialOutcome, _rc111_prepare_candidate
     from .domain import Decision
+    if reason:=creative_reason_2415(lane(channel),article):
+        return EditorialOutcome(Decision.REJECT,reason=reason,fit_score=0)
     store=engine.store; aid=int(field(article,'id')); source=_bounded_source(article); brief=brief_for(store,channel,article)
     token=key(channel,article,'draft',asdict(brief),hard)
     # Existing paid drafts are retained, not regenerated; new deterministic QA applies.
@@ -327,7 +333,10 @@ def write(engine,channel,article,selection,hard):
         r=engine.gateway.run(prompt,validator=validate_review,purpose='reader_gate',max_output_tokens=3072,json_mode=True,timeout_seconds=45,wire_contract='story_review_24')
         rv=validate_review(r.text); put_receipt(store,aid,'review',review_token,rv)
     else: rv=parse_review(json.dumps(rv,ensure_ascii=False),text)
-    if rv['verdict']=='reject': raise ManualReview24('REVIEW_REJECT')
+    if rv['verdict']=='reject':
+        if lane(channel)=='creative' and rv['reason_uk'].upper().startswith('NO_STORY:'):
+            return EditorialOutcome(Decision.REJECT,reason='CREATIVE_NO_STORY_2417: '+rv['reason_uk'],fit_score=0)
+        raise ManualReview24('REVIEW_REJECT')
     if rv['verdict']=='fix':
         # Reviewer supplies diagnostics only. Never splice its replacement
         # into public copy; a single paid final-editor result is cached.
@@ -361,7 +370,10 @@ def write(engine,channel,article,selection,hard):
             confirmation=parse_review(r.text,text)
             put_receipt(store,aid,'repair_review',confirmation_token,confirmation)
         confirmation=parse_review(json.dumps(confirmation,ensure_ascii=False),text)
-        if confirmation['verdict']!='publish': raise ManualReview24('PAID_REPAIR_2416_REJECTED')
+        if confirmation['verdict']!='publish':
+            if lane(channel)=='creative' and confirmation['verdict']=='reject' and confirmation['reason_uk'].upper().startswith('NO_STORY:'):
+                return EditorialOutcome(Decision.REJECT,reason='CREATIVE_NO_STORY_2417: '+confirmation['reason_uk'],fit_score=0)
+            raise ManualReview24('PAID_REPAIR_2416_REJECTED')
         rv=confirmation
         review_token=confirmation_token
         cached=candidate
@@ -479,10 +491,14 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     if issue:=voice_issue(text): return issue
     if lane(channel)=='regional' and (issue:=regional_reason(article,text)): return issue
     # A historic Reader replacement cannot be certified as paid copy.
-    # Only unchanged original paid drafts may receive a new READY receipt.
-    provider,model=field(article,'ai_provider'),field(article,'ai_model')
-    if str(field(article,'draft_text')).strip()!=text or not paid_copy_identity(provider,model):
-        return 'COPY2416_READY_AUTHOR_UNVERIFIED'
+    # Exact prior paid acceptance or unchanged original paid draft proves authorship.
+    # The prior creative judgment does not authorize publication under a new revision.
+    if accepted and accepted.get('copy_revision')==COPY_REVISION and paid_copy_identity(accepted.get('copy_provider'),accepted.get('copy_model')):
+        provider,model=accepted['copy_provider'],accepted['copy_model']
+    else:
+        provider,model=field(article,'ai_provider'),field(article,'ai_model')
+        if str(field(article,'draft_text')).strip()!=text or not paid_copy_identity(provider,model):
+            return 'COPY2416_READY_AUTHOR_UNVERIFIED'
     source=_bounded_source(article)
     try: brief=brief_for(store,channel,article)
     except (ManualReview24,ValueError):
@@ -494,7 +510,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
         previous=parse_review(r.text,text)
         put_receipt(store,aid,'ready_policy_244',review_token,previous)
     if previous['verdict']!='publish':
-        if creative and previous['verdict']=='reject' and previous['reason_uk'].startswith('NO_STORY:'):
+        if creative and previous['verdict']=='reject' and previous['reason_uk'].upper().startswith('NO_STORY:'):
             return 'CREATIVE_NO_STORY_2415: '+previous['reason_uk']
         return 'READY_POLICY_244: '+previous['reason_uk']
     put_receipt(store,aid,'accepted',token,{'reason':previous['reason_uk'],'policy_244':True,'copy_revision':COPY_REVISION,'copy_provider':provider,'copy_model':model,'review_digest':review_token,**({'creative_revision':CREATIVE_REVISION} if creative else {})})

@@ -6,17 +6,40 @@ import re
 from urllib.parse import urlsplit
 from .editorial_core_24 import field
 
-REVISION = 'creative-value-2415-v1'
-RULE = ('ПРОДАНО!: самостійна цікава ідея чи результат, навіть без відомого імені. '
-        'REJECT плітки, розлучення, зради, сварки блогерів, повернення до ефіру після скандалу без нового творчого результату. '
-        'Згадка ChatGPT, бренду, платформи чи популярності не робить плітку новиною. '
-        'Так: оригінальний дизайн, реклама, трейлер, творча робота, змістовне дослідження чи бізнесовий результат. '
-        'Ні: H3 Podcast — повернення ведучого після особистого скандалу.')
-REVIEW_RULE = RULE + (' Незалежно від попереднього схвалення встанови головну тему за SOURCE; '
-                     'якщо цінність тільки в особистому конфлікті або славі героя, відмовляй, не вигадуй інший кут.')
+REVISION = 'creative-value-2417-v1'
+RULE = ('ПРОДАНО!: назви підтверджену SOURCE ідею чи результат, цікаві поза компанією, містом або фан-клубом. '
+        'Ні: особисті плітки, розлучення, H3 Podcast після скандалу; рутинні відкриття, найм, HR/CSR, школа для персоналу Shunraku. '
+        'Не вигадуй ширший ефект із намірів чи слави героя. '
+        'Так: оригінальні дизайн, реклама, творчість, дослідження, незвичайна бізнес-механіка, трейлери, атрибутовані витоки GTA 6. '
+        'Не вимагай вірусності, слави чи продажів.')
+REVIEW_RULE = RULE + (' Незалежно від BRIEF встанови головну тему SOURCE. '
+                     'Без підтвердженої самостійної цінності — NO_STORY: відхилити, не ремонтувати і не вигадувати інший кут.')
 LEGACY_REVIEW_RULE = REVIEW_RULE + ' У такому разі complete=false, reason=NO_STORY: немає самостійної редакційної цінності.'
 EXACT_SLUG = 'ethan-klein-returns-to-h3-podcast-channel-with-plans-to-run-the-show-himself-3435931'
 EXACT_TITLE = 'ethan klein returns to h3 podcast channel with plans to run the show himself'
+SCHOOL_SLUG = 'conveyor-belt-sushi-restaurant-in-japan-is-hiring-more-foreign-workers-so-it-opened-its-own-language-school'
+SCHOOL_TITLE = 'conveyor belt sushi restaurant in japan is hiring more foreign workers so it opened its own language school'
+# Narrow class: explicit employer-only routine language training headline.
+# Broader social innovation/design/research is judged by source-aware review.
+_EMPLOYER_SCHOOL = re.compile(r'(?iu)\b(?:restaurant|company|employer|business|chain)\b.{0,160}\b(?:open\w*|launch\w*|start\w*)\b.{0,100}\b(?:language school|language classes|language training)\b.{0,70}\b(?:for (?:its |their )?(?:foreign |new )?(?:workers|employees|staff))\b')
+_WIDER_HOOK = re.compile(r'(?iu)\b(?:first(?: ever)?|world.?s first|patent\w*|breakthrough|award\w*|research|study|experiment\w*|campaign|design|free for all|open to (?:the public|everyone)|public school|community-wide|nationwide|industry-wide|million|thousand)\b')
+
+def school_reason(article):
+    title = ' '.join(re.findall(r'[^\W_]+', str(field(article,'title')).casefold()))
+    if title == SCHOOL_TITLE:
+        return 'CREATIVE_OWNER_REJECTED_ROUTINE_HR_2417'
+    for k in ('canonical_source_url','source_url'):
+        try:
+            url=urlsplit(str(field(article,k)))
+            if (url.hostname or '').lower().removeprefix('www.')=='soranews24.com' and url.path.rstrip('/').endswith('/'+SCHOOL_SLUG):
+                return 'CREATIVE_OWNER_REJECTED_ROUTINE_HR_2417'
+        except ValueError: pass
+    # No blanket ban on training/education: only direct routine headline +
+    # absence of explicit wider signals in source. Other cases use AI review.
+    raw=str(field(article,'raw_text'))
+    if _EMPLOYER_SCHOOL.search(title) and not _WIDER_HOOK.search(title+' '+raw):
+        return 'CREATIVE_ROUTINE_EMPLOYER_TRAINING_2417'
+    return ''
 _CREATOR = re.compile(r'(?iu)\b(?:streamer\w*|youtuber\w*|influencer\w*|tiktoker\w*|podcast host|content creator|celebrity|celebrities|блогер\w*|стример\w*|ютубер\w*|інфлюенсер\w*|тіктокер\w*|знаменит\w*|ведуч\w* подкаст\w*)\b')
 _PERSONAL = re.compile(r'(?iu)\b(?:cheat(?:ed|ing|s)? on|cheating scandal|extramarital affair|admit\w* (?:to )?(?:an |his |her )?affair|(?:his|her|their) affair|file\w* for divorce|divorce from|breaks? up with|relationship drama|розлученн\w*|зрад[аиуі]\b|зрадив|зрадила|роман зі співробіт\w*|особист\w* скандал\w*|плітк\w*)\b')
 _RETURN = re.compile(r'(?iu)\b(?:return\w* to (?:his |her |the )?(?:channel|stream\w*|podcast)|returns? to .{0,60}podcast|fired from|went live for the first time since|повернувся на канал|повернулася на канал|повернен\w* до ефір\w*|звільнили з компанії)\b')
@@ -25,6 +48,7 @@ _WORK = re.compile(r'(?iu)\b(?:trailer|film|movie|documentary|novel|research|stu
 
 def source_reason(role, article, text=''):
     if role != 'creative': return ''
+    if reason := school_reason(article): return reason
     title = ' '.join(str(field(article,'title')).casefold().split())
     if title == EXACT_TITLE:
         return 'CREATIVE_OWNER_REJECTED_H3_GOSSIP_2415'

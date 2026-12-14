@@ -14,7 +14,10 @@ WRITING_RULE = ('Розповідай новину, а не перекладай
  'вживай природні українські відповідники й пояснюй незнайомий термін. '
  'Оновлення події має назвати саму подію та місце за джерелом. '
  'Не додавай службових коментарів, іншомовних уламків або зайвих пересторог; '
- 'зберігай істотні факти, цифри, атрибуцію, невизначеність і хронологію.')
+ 'зберігай істотні факти, цифри, атрибуцію, невизначеність і хронологію. '
+ 'Без «Точну дату відкриття школи джерело не вказує». '
+ 'Істотну невизначеність, дату чи строк '
+ 'передай природно: «Дату запуску ще не оголосили», «Терміни виплат поки невідомі».')
 
 
 def paid_copy_identity(provider, model):
@@ -28,10 +31,16 @@ def paid_copy_slot(slot, row):
                                      (row.prompt_price, row.completion_price)))
 
 
+# Standalone source-meta caveat, not material uncertainty or real attribution.
+_META_DATE = re.compile(r'(?iu)(?:^|(?<=[.!?\n])\s*)точн\w*\s+дат\w*\s+(?:відкриття|створення|заснування|проведення|початку)\b[^.!?\n]{0,100}\b(?:джерело|стаття|матеріал)\s+не\s+(?:вказує|зазначає|уточнює|називає|повідомляє)\s*(?:[.!?]|$)')
+
 def copy_issues(text, source=''):
     text = str(text or '')
     source = str(source or '')
     issues = []
+    unquoted = re.sub(r'«[^»]*»|“[^”]*”|"[^"\n]*"', '', text)
+    if _META_DATE.search(unquoted):
+        issues.append('COPY2417_INTERNAL_DATE_CAVEAT')
     # Allow Latin names/units and Cyrillic prose. Other scripts are allowed only
     # as an exact source-owned token (e.g. Japanese names or a quoted slogan).
     for word in re.findall(r'[^\W\d_]+', text, re.UNICODE):
