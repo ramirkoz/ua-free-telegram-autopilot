@@ -130,7 +130,8 @@ class Test2327Media(unittest.TestCase):
         channel.id=2
         article={'id':99,'source_url':'https://example.org/story',
                  'canonical_source_url':'https://example.org/story'}
-        empty=MagicMock(count=0)
+        from telegram_autopilot.v2.media_pipeline import MediaBundle
+        empty=MediaBundle(())
         with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=empty):
             with patch('telegram_autopilot.v2.publisher.Publisher') as Publisher:
                 Publisher.return_value._recover_missing_source_media.return_value=(article,empty,'no_source_media')
@@ -146,7 +147,7 @@ class Test2327Media(unittest.TestCase):
         channel.policy.normalized_media_policy.return_value='required'
         article={'id':9}
         from telegram_autopilot.v2.media_pipeline import MediaBundle, MediaItem
-        bundle=MediaBundle((MediaItem('image','https://example.com/story.jpg'),))
+        bundle=MediaBundle((MediaItem('image','https://example.com/story.jpg'),),provenance=(('image','https://example.com/story.jpg','ARTICLE_SCHEMA_IMAGE'),))
         with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=bundle), patch('telegram_autopilot.v2.editorial_pipeline_24.central_video_intent',return_value=False):
             with patch('telegram_autopilot.v2.publisher.Publisher') as publisher:
                 self.assertIs(ensure_media_for_editorial_writer(MagicMock(),channel,article),article)

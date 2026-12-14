@@ -84,7 +84,7 @@ def _scope(s,title,page):
     if len(h)!=1:return None
     heading=h[0]
     root=heading.find_parent("article")
-    if root is not None:return root
+    if root is not None and not any(_blocked(x) for x in [root,*root.parents]):return root
     body=s.select('[itemprop="articleBody"], .article-body, .article-content, .entry-content, .post-content')
     body=[x for x in body if not any(_blocked(p) for p in [x,*x.parents]) and x.find("p")]
     body=[x for x in body if not any(y is not x and y in x.parents for y in body)]

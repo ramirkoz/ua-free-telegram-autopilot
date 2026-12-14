@@ -418,7 +418,10 @@ def _enrich_article(item: CollectedArticle, *, timeout: float = 12.0, reader_fal
         # contain ad creatives or newsletter banners. RSS media remains a fallback
         # only when the article page exposes no usable editorial media.
         preferred_media = extracted.media_urls if extracted.media_urls else item.media_urls
-        item.media_urls = list(dict.fromkeys(preferred_media))[:24]
+        from .media_provenance_2414 import evidence_for
+        proofs = evidence_for({"title":item.title,"source_url":item.url,"article_layout_json":item.article_layout_json})
+        strong = [u for k,u,proof in proofs if k=="image" and proof in {"ARTICLE_SCHEMA_IMAGE","RSS_ITEM_IMAGE","ARTICLE_OG_ASSET"}]
+        item.media_urls = list(dict.fromkeys([*strong,*preferred_media]))[:24]
     except Exception:
         pass
     # Only the operator-enabled original article URL may be relayed to Jina.

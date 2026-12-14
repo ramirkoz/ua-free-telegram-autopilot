@@ -2811,6 +2811,10 @@ class V2Store:
                 if isinstance(layout, dict):
                     entries.append(str(layout.get("featured") or ""))
                     entries.append(str(layout.get("featured_video") or ""))
+                    for receipt in (layout.get("media_provenance_2414") or [])[:3]:
+                        if isinstance(receipt,dict):
+                            for asset in (receipt.get("assets") or [])[:96]:
+                                if isinstance(asset,list) and len(asset)==3 and asset[0]=="image": entries.append(str(asset[1]))
                     for block in layout.get("blocks", []):
                         if isinstance(block, dict) and block.get("type") == "media":
                             kind = str(block.get("kind") or "image")

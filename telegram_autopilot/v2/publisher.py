@@ -275,6 +275,11 @@ class Publisher:
                 featured = str(layout.get("featured") or "")
                 if featured and featured not in candidates:
                     candidates.insert(0, featured)
+            if force_provenance:
+                from ..media_provenance_2414 import evidence_for
+                proof_trial=dict(article, article_layout_json=json.dumps(layout,ensure_ascii=False))
+                from ..media import encode_media
+                candidates=list(dict.fromkeys([*candidates,*(encode_media(k,u) for k,u,_ in evidence_for(proof_trial) if k=="image")]))
             if not candidates:
                 return article, current, "no_source_media"
             from ..media import valid_public_media
@@ -315,9 +320,9 @@ class Publisher:
             updated = self.store.get_article(int(article["id"]))
             if updated is None:
                 return article, current, "storage_missing"
-            recovered = build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
-            if force_provenance:
-                recovered=filter_bundle(recovered,excluded_urls)
+            recovered = checked if force_provenance else build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
+            if force_provenance and hasattr(self.store,"recurrent_web_media_urls"):
+                recovered=filter_bundle(recovered,set(excluded_urls or ()) | self.store.recurrent_web_media_urls(int(article["id"])))
             if not recovered.count:
                 return updated, recovered, "filtered_by_media_policy"
             return updated, recovered, "recovered"
@@ -714,7 +719,7 @@ class Publisher:
                 str(article["source_published_at"] or ""), started_at,
                 str(checkpoints.get(str(article["source_id"]), "")),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
             )
             if stale_reason == "SOURCE_PREDATES_RUNTIME_START":
                 from .retry_recovery_242 import allowed

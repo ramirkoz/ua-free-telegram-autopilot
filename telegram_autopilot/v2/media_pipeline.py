@@ -218,9 +218,13 @@ def build_publication_media_bundle(
             str(_v(article, "article_layout_json", "{}") or "{}"),
             str(_v(article, "canonical_source_url", "") or _v(article, "source_url", "") or ""),
             str(_v(article, "title", "") or ""))
+        fallback = raw.encoded_items
+        if prefer_provenance and raw.source_kind != "telegram" and raw.provenance:
+            from .output_recovery_2419 import scope_media
+            scoped_layout, fallback = scope_media(scoped_layout, fallback, raw.provenance, source_url=str(_v(article,"canonical_source_url","") or _v(article,"source_url","")))
         prepared = prepare_article_media(
             scoped_layout,
-            raw.encoded_items,
+            fallback,
             title=str(_v(article, "title", "") or ""),
             # Relevance evidence must be source-owned. AI-written final text
             # cannot justify an unrelated source image by mentioning its subject.

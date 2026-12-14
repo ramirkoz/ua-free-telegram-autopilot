@@ -20,7 +20,8 @@ def _article_with_three_images() -> dict[str, str]:
 def test_publisher_uses_publication_media_boundary() -> None:
     source = (Path(__file__).parents[1] / "telegram_autopilot" / "v2" / "publisher.py").read_text(encoding="utf-8")
     assert "build_publication_media_bundle" in source
-    assert "bundle = build_publication_media_bundle(channel, article)" in source
+    assert "bundle = build_publication_media_bundle(channel, article," in source
+    assert "filtered=filter_bundle(bundle,recurring)" in source
     assert "bundle = build_media_bundle(article)" not in source
 
 
