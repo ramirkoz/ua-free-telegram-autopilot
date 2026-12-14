@@ -10,11 +10,10 @@ from typing import Any
 POLICY_VERSION = '24-stage1'
 LANES = {
     'science': (
-        'CTRL+UA: наукові та археологічні відкриття, дослідження з конкретним результатом, '
-        'космос, природа, медицина, психологія, ШІ, технології та цікава інженерія. '
-        'Тематичність є обов’язковою. '
-        'Не беремо рутинні товари, звичайне планування житла (Restoration), '
-        'інструкції для фахівців і суспільні події без пізнавального ядра (SlutWalk Miami). '
+        'CTRL+UA: технології, інженерія, ШІ, робототехніка, космічні технології, енергетика, '
+        'обчислення, кібербезпека та суттєві нові наукові результати. '
+        'Не беремо природні цікавинки, звичайні рекорди тварин, побутові поради, '
+        'довідки без новизни, рутинні товари чи звичайне планування житла (Restoration). '
         'Не вимагай світового прориву. Передавай істотну невизначеність природною атрибуцією, '
         'без шаблонних застережень.'
     ),
@@ -46,6 +45,9 @@ COMMON = (
 
 
 def lane_policy(lane: str) -> str:
+    if lane == 'science':
+        from .editorial_policy_2420 import RULE
+        return LANES[lane]+' '+RULE
     return LANES.get(lane, '')
 
 
@@ -200,6 +202,9 @@ def reader_prompt(lane, title, source, text, *, hook='', creative=False, verifie
     ]
     if lane=='creative':
         from .editorial_policy_2415 import LEGACY_REVIEW_RULE
+        rules.append(LEGACY_REVIEW_RULE)
+    elif lane=='science':
+        from .editorial_policy_2420 import LEGACY_REVIEW_RULE
         rules.append(LEGACY_REVIEW_RULE)
     # Delimit untrusted content. Deterministic nonce derived from all inputs,
     # rehash if it occurs in the supplied data.

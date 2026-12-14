@@ -74,6 +74,9 @@ def review_key(channel, article, text):
     if role(channel)=='creative':
         from .editorial_policy_2415 import REVISION
         parts.append(REVISION)
+    elif role(channel)=='science':
+        from .editorial_policy_2420 import REVISION
+        parts.append(REVISION)
     return hashlib.sha256(json.dumps(parts,ensure_ascii=False).encode()).hexdigest()
 
 
