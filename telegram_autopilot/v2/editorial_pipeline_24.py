@@ -166,7 +166,7 @@ def select_prompt(channel,article,source,*,owner_examples=None):
     role=lane(channel)
     lanes={
       'science':SCIENCE_RULE,
-      'creative':'ПРОДАНО!: креатив, дизайн, психологія, попкультура, цікаві відкликання авто. Не каталоги, рутина чи вузькі анекдоти. '+CREATIVE_SELECTION+' '+CREATIVE_RULE_2415,
+      'creative':CREATIVE_SELECTION+' '+CREATIVE_RULE_2415,
       'regional':'ГРОМАДИ: підтверджені наслідки, завершені події, рішення, довготривалі зміни, завчасні культурні анонси, цікаві місцеві історії. REJECT усі миттєві статуси: тривога, рух загроз, перші вибухи, затори, реверс, перекриття, відновлення руху, короткі відключення, щоденні графіки, протокол без результату, дайджест, повтор без нового факту.'}
     instructions='\n'.join((COMMON,
       'Визнач новизну й цінність, не жанр. reason_uk: чому подія варта уваги аудиторії, не просто незвичайна. Дата джерела ≠ дата події. Історія/річниця допустима з контекстом. Не дублюй факти. Лише JSON; evidence і lead_evidence: ID уривка E0001 або точна цитата source 12–320 символів, не меню. Не перекладай.',
@@ -176,7 +176,7 @@ def select_prompt(channel,article,source,*,owner_examples=None):
         from .editorial import MONITORING_EVENT_TYPES
         instructions+='\n'+REGIONAL_GUIDANCE
         instructions+='\nДля publish: event_type (один із '+', '.join(MONITORING_EVENT_TYPES)+'), settled (JSON true/false). supporting_facts і must_keep — масиви (можуть бути []); кожен факт має evidence. Використовуй ID E0001, E0002 тощо саме з SOURCE; не вигадуй ID.'
-    instructions+='\nЛише JSON: reject — три поля, publish — повний контракт із доказами. Не змішуй формати; reject_code other, якщо немає точнішого.'
+    instructions+='\nЛише JSON, не змішуй формати.'
     if role=='regional': instructions+=' Для publish обов’язкові event_type з наведеного переліку та settled (true/false), не пропускай їх.'
     data=dict(title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=numbered_source(source))
     if role=='regional' and (community:=verified_community(article)): data['verified_community']=community+' громада'
@@ -231,7 +231,7 @@ def writer_prompt(channel,article,source,brief,hard):
     rules += "\nПиши голосом редакції без «за матеріалом» і штучних гачків «Незвичне тут». Збережи конкретну атрибуцію, важливі обмеження, цифри, імена. Розрізняй дату події й публікації, стару подію не подавай як нову; річницю назви першою, з числом і датою. Не вигадуй дату. Не перетворюй чутку або прогноз на факт."
     rules += '\n'+COPY_GUIDANCE+'\n'+WRITING_RULE
     if lane(channel)=='science':
-        rules += '\n'+SCIENCE_RULE+' Збережи саме новий результат у першому реченні; не перетворюй його на загальну довідку.'
+        rules += '\nCTRL+UA: збережи справжню технологічну новизну або суттєве наукове відкриття (зокрема геологію) у першому реченні. Не перетворюй на довідку, не вигадуй застосування.'
         from .science_reader_clarity_243 import ACRONYM_GUIDANCE_2375
         rules += '\n'+ACRONYM_GUIDANCE_2375
     if lane(channel)=='regional':
@@ -268,7 +268,9 @@ def parse_review(raw,text,*,spelling_words=()):
             if not isinstance(i,dict): raise ValueError('REVIEW24_ISSUE')
             q=_str(i,'quote',1000)
             if text.count(q)!=1: raise ValueError('REVIEW24_QUOTE_NOT_UNIQUE')
-            if i.get('type') not in ('ungrounded','missing_fact','lost_lead','calque','padding','wrong_number','other'): raise ValueError('REVIEW24_TYPE')
+            aliases={'spelling':'calque','grammar':'calque','typo':'calque','orthography':'calque','repetition':'padding','redundancy':'padding'}
+            if isinstance(i.get('type'),str) and i['type'] in aliases: i['type']=aliases[i['type']]
+            if not isinstance(i.get('type'),str) or i.get('type') not in ('ungrounded','missing_fact','lost_lead','calque','padding','wrong_number','other'): raise ValueError('REVIEW24_TYPE')
             if v=='fix' and ('replacement' not in i or not isinstance(i['replacement'],str) or len(i['replacement'])>1000): raise ValueError('REVIEW24_REPLACEMENT')
     else: raise ValueError('REVIEW24_VERDICT')
     return {**obj,'reason_uk':reason}
@@ -277,7 +279,16 @@ def parse_review(raw,text,*,spelling_words=()):
 def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     role=lane(channel) if channel is not None else ''
     policy={'regional':'Відхиляй оперативні статуси, не вимагай розважальності; підтверджені наслідки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
-    rules=COMMON+'\n'+policy+'\nПеревір POST незалежно. Збережи дату події, річницю, істотні факти й невизначеність. Оціни, чи написано самостійним голосом редакції. Перевір природність української, цілісність речень, логіку викладу та відсутність кальок, іншомовних уламків і службових фактчек-застережень. Ти контролер, не автор. Атрибуцію залиш природною. Якщо немає редакційної цінності, verdict=reject, lead=false, reason_uk почни NO_STORY:, issues містить унікальну цитату POST. Не ремонтуй слабку тему. lead: головний факт на початку; grounded: факти підтримані SOURCE; complete: умови та must_keep збережені; natural_ukrainian: природна мова; no_padding: без води. JSON: verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding} (булеві), reason_uk (до 240 символів), issues (0–6) [{type,quote,replacement}]. type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. Для змістовної правки evidence — дослівний уривок SOURCE (12–320 символів). Для fix quote — унікальний дослівний уривок POST (до 1000 символів), replacement завжди порожній рядок; не пиши заміну. Для пропущеного факту вкажи найближче речення та evidence. Для publish усі true та issues=[]. Лише завершений JSON, не Markdown; поле verdict, не decision.'
+    rules=COMMON+'\n'+policy+('\nНезалежно звір POST із SOURCE, не лише BRIEF. Збережи дати, атрибуцію, умови, must_keep й невизначеність. '
+        'Ти контролер, не автор. Слабка тема: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. '
+        'JSON verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding}: усі булеві; '
+        'reason_uk до 240 символів; issues (0–6) [{type,quote,replacement}]. '
+        'type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. '
+        'lead — головний факт на початку; grounded — факти в SOURCE; complete — істотне збережено; '
+        'natural_ukrainian — грамотність; no_padding — без повторів. '
+        'Для fix/reject quote — дослівний унікальний уривок POST до 1000 символів. '
+        'Для fix replacement="", змістова правка потребує evidence — точну цитату SOURCE 12–320 символів; '
+        'для пропущеного факту вкажи найближче речення. Publish: усі true, issues=[]. Лише завершений JSON.')
     rules+='\n'+newsroom_review(role)
     if spelling and spelling.get('words'):
         rules+='\nЯкщо verdict=publish, додай spelling_ok: масив усіх точних слів з local_spelling.words, які після перевірки контексту справді нормативні або є коректними назвами/термінами. Якщо хоча б одне слово помилкове — fix, natural_ukrainian=false, issues із точною цитатою. Не підтверджуй помилку формально.'
@@ -509,11 +520,11 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     aid=int(field(article,'id'))
     token=key(channel,article,'accepted',text)
     if issue:=science_reason_2420(lane(channel),article): return issue
+    if issue:=creative_reason_2415(lane(channel),article,text): return issue
     accepted=get_receipt(store,aid,'accepted',token)
     if issues:=newsroom_issues(text,str(field(article,'raw_text'))): return issues[0]
     if issues:=copy_issues(text, str(field(article,'raw_text'))): return issues[0]
     if issue:=copy_issue(article,text): return issue
-    if issue:=creative_reason_2415(lane(channel),article,text): return issue
     from .editorial_policy_247 import source_reason as owner_247
     if issue:=owner_247(lane(channel),article): return issue
     if lane(channel)=='regional' and (issue:=regional_reason(article,text)): return issue

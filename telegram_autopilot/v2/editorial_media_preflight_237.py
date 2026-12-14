@@ -40,10 +40,11 @@ def ensure_media_for_editorial_writer(store: Any, channel: Any, article: Any) ->
     intent=central_video_intent(store,channel,article)
     title,raw=str(field(article,'title')),str(field(article,'raw_text'))
     central = central_video_signal(title,raw) or intent is True or getattr(prepared,"central_source_video",False)
+    from ..visual_story_2422 import gallery_incomplete
     attempted_players = {}
     player_errors = {}
     def usable(b):
-        if getattr(b,"media_validation_error", "") or not b.count: return False
+        if getattr(b,"media_validation_error", "") or not b.count or (not central and gallery_incomplete(b)): return False
         if not central: return True
         from ..video_links import canonical_video_url
         from ..media_engine_246 import download_player, MediaEngineError
@@ -69,13 +70,14 @@ def ensure_media_for_editorial_writer(store: Any, channel: Any, article: Any) ->
     if usable(prepared): return article
     publisher=Publisher(store)
     updated,bundle,outcome=article,prepared,'central_video_missing' if central else 'filtered_by_media_policy'
-    if not bundle.count:
+    if not bundle.count or (not central and gallery_incomplete(bundle)):
         updated,bundle,outcome=publisher._recover_missing_source_media(channel,article,source_url,excluded_urls=recurring,force_provenance=True)
         bundle=filter_bundle(bundle,recurring)
     if central and not usable(bundle):
         bundle=publisher._recover_expected_video_2374(channel,updated,source_url,bundle,recurring)
         if not usable(bundle): outcome='central_video_missing' if not player_errors else 'central_video_download_failed:'+','.join(sorted(set(player_errors.values())))
     if not usable(bundle):
+        if not central and gallery_incomplete(bundle): outcome="gallery_incomplete_2422"
         event('media','2.3.27 editorial media preflight deferred before paid writer',
               channel_id=int(channel.id),article_id=int(article['id']),
               outcome=outcome, drop_reasons=dict(getattr(bundle,"drop_reasons",()) or ()), video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0), paid_writer_skipped=True,

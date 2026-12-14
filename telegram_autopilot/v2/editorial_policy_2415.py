@@ -6,12 +6,13 @@ import re
 from urllib.parse import urlsplit
 from .editorial_core_24 import field
 
-REVISION = 'creative-value-2417-v1'
+REVISION = 'creative-value-2422-v1'
 RULE = ('ПРОДАНО!: назви підтверджену SOURCE ідею чи результат, цікаві поза компанією, містом або фан-клубом. '
         'Ні: особисті плітки, розлучення, H3 Podcast після скандалу; рутинні відкриття, найм, HR/CSR, школа для персоналу Shunraku. '
         'Не вигадуй ширший ефект із намірів чи слави героя. '
-        'Так: оригінальні дизайн, реклама, творчість, дослідження, незвичайна бізнес-механіка, трейлери, атрибутовані витоки GTA 6. '
-        'Не вимагай вірусності, слави чи продажів.')
+        'Так: оригінальні дизайн, реклама, творчість, дослідження, незвичайна бізнес-механіка, трейлери, відкликання авто, атрибутовані витоки GTA 6. '
+        'Ні: банальний навчальний ролик про ходіння, довідка без нового факту; наявність відео не є цінністю. '
+        'Так: Piaget з незвичайною емаллю і метеоритом; нове дослідження впливу забруднення на легені. Не вимагай вірусності, слави чи продажів.')
 REVIEW_RULE = RULE + (' Незалежно від BRIEF встанови головну тему SOURCE. '
                      'Без підтвердженої самостійної цінності — NO_STORY: відхилити, не ремонтувати і не вигадувати інший кут.')
 LEGACY_REVIEW_RULE = REVIEW_RULE + ' У такому разі complete=false, reason=NO_STORY: немає самостійної редакційної цінності.'
@@ -48,6 +49,15 @@ _WORK = re.compile(r'(?iu)\b(?:trailer|film|movie|documentary|novel|research|stu
 
 def source_reason(role, article, text=''):
     if role != 'creative': return ''
+    title_key=' '.join(re.findall(r'[^\W_]+',str(field(article,'title')).casefold()))
+    if title_key=='the wide variety of factors that affect how humans walk':
+        return 'CREATIVE_OWNER_REJECTED_EVERGREEN_WALK_2422'
+    for k in ('canonical_source_url','source_url'):
+        try:
+            u=urlsplit(str(field(article,k)))
+            if (u.hostname or '').lower().removeprefix('www.')=='laughingsquid.com' and u.path.rstrip('/')=='/how-humans-walk':
+                return 'CREATIVE_OWNER_REJECTED_EVERGREEN_WALK_2422'
+        except ValueError: pass
     if reason := school_reason(article): return reason
     title = ' '.join(str(field(article,'title')).casefold().split())
     if title == EXACT_TITLE:
