@@ -341,8 +341,8 @@ def parse_rss(xml_bytes: bytes) -> list[CollectedArticle]:
         item = CollectedArticle(guid[:1000], title or text[:180] or "Без заголовка", link, text, published, media[:24])
         from .video_recovery_2381 import rss_video_blocks
         video_blocks = rss_video_blocks(node, link)
-        if video_blocks:
-            item.article_layout_json = json.dumps({"blocks": video_blocks}, ensure_ascii=False)
+        from .media_provenance_2414 import feed_receipt, KEY
+        item.article_layout_json = json.dumps({"blocks":video_blocks,KEY:[feed_receipt(node,link,item.title)]},ensure_ascii=False)
         items.append(item)
     return items
 
@@ -395,7 +395,13 @@ def _enrich_article(item: CollectedArticle, *, timeout: float = 12.0, reader_fal
             item.raw_text = extracted.text
         if extracted.layout_json:
             from .video_recovery_2381 import merge_rss_video_layout
-            item.article_layout_json = merge_rss_video_layout(extracted.layout_json, item.article_layout_json)
+            from .media_provenance_2414 import KEY, same_page
+            previous=json.loads(item.article_layout_json or "{}")
+            enriched=json.loads(merge_rss_video_layout(extracted.layout_json,item.article_layout_json))
+            # The media proof is invalid if an HTTP redirect reached another story.
+            if not same_page(item.url,getattr(response,"final_url",None)):enriched.pop(KEY,None)
+            else:enriched[KEY]=list(enriched.get(KEY) or [])+list(previous.get(KEY) or [])[:1]
+            item.article_layout_json=json.dumps(enriched,ensure_ascii=False,separators=(",",":"))
         if (not item.title or item.title == "Без заголовка") and extracted.title:
             item.title = extracted.title
         # Once the actual article page is available, trust its structurally filtered

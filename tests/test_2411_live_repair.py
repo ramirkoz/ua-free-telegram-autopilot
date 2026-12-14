@@ -111,13 +111,16 @@ def test_video_retry_lower_resolution_only_for_size_or_format(tmp_path,monkeypat
     monkeypatch.setattr(m,'_root',lambda:tmp_path)
     monkeypatch.setattr(m,'_installed',lambda:tmp_path)
     monkeypatch.setattr(m,'_CACHE',__import__('collections').OrderedDict())
+    monkeypatch.setattr(m,'_PROOF',{})
     monkeypatch.setattr(m,'_FAILED',__import__('collections').OrderedDict())
     calls=[]
     def run(args,timeout,**kw):
         calls.append(args)
         if len(calls)==1:raise m.MediaEngineError(failure)
         from pathlib import Path
-        Path(args[args.index('--output')+1]).write_bytes(b'mock validated MP4')
+        out=Path(args[args.index('--output')+1])
+        out.write_bytes(b'mock validated MP4')
+        out.with_suffix('.info.json').write_text(__import__('json').dumps({'id':'abcdefghijk','webpage_url':'https://www.youtube.com/watch?v=abcdefghijk','title':'Fixture verified video'}),encoding='utf-8')
     monkeypatch.setattr(m,'_run',run)
     validate=Mock();monkeypatch.setattr(m,'validate_file',validate)
     url='https://www.youtube.com/watch?v=abcdefghijk'

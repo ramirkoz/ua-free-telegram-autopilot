@@ -1,0 +1,3 @@
+# 2.4.15 — Creative editorial value / READY revalidation
+
+Owner rejected article 133886, H3 Podcast personal scandal (Telegram 1778). Add exact negative and conservative personal-news rules, independent source-first creative value instruction in selector and existing reviewers, creative-only revision of legacy reader receipt and new pipeline review receipt. Prior acceptance remains readable but is not sufficient: the existing independent reader must apply current rules once. Terminal NO_STORY rejects rather than rewrites. Combined legacy writer no longer substitutes for the independent creative reader. No new provider, visual AI, schedule/source/budget change, media engine change or Telegram replay. No assertion of semantic perfection; live acceptance required.

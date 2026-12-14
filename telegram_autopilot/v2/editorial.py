@@ -1011,6 +1011,7 @@ def _rc111_prepare_candidate(
     *,
     hard_max_chars: int,
     min_chars: int,
+    truncate: bool = True,
 ) -> str:
     """Safe local repairs for deterministic QA failures.
 
@@ -1043,7 +1044,8 @@ def _rc111_prepare_candidate(
         value = remove_orphaned_terminal_callout_2355(value, min_chars=min_chars)
     from .source_gap_2373 import clean_tail
     value=clean_tail(value, min_chars)
-    value=_trim_candidate_to_hard_limit(value,hard_max_chars,min_chars=min_chars)
+    if truncate:
+        value=_trim_candidate_to_hard_limit(value,hard_max_chars,min_chars=min_chars)
     return value
 
 
@@ -1438,6 +1440,8 @@ def prepublish_quality_issues(channel: ChannelConfig, article: Any, text: str) -
     if incompatible_unit_issue(value): issues.append(incompatible_unit_issue(value))
     from .post_quality_2316 import post_language_issues_2316, mixed_topic_issues_2316
     issues.extend(post_language_issues_2316(value))
+    from .writing_quality_2416 import copy_issues
+    issues.extend(copy_issues(value, str(_v(article, 'raw_text', ''))))
     if channel.mode == ChannelMode.MONITORING:
         issues.extend(mixed_topic_issues_2316(article, value))
     from .live_editorial_integrity_239 import final_integrity_issues
@@ -3145,7 +3149,10 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             )
             from .virality_2369 import applies
             if not applies(channel):
-                save_review_receipt(self.store, channel, article, final, "Combined source and reader final editor 2360")
+                # A combined writer is not an independent topic reviewer.
+                from .editorial_owner_2368 import role as receipt_role
+                if receipt_role(channel)!='creative':
+                    save_review_receipt(self.store, channel, article, final, "Combined source and reader final editor 2360")
             return final
         except GatewayExhausted:
             if fail_closed:

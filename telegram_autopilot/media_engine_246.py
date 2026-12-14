@@ -30,6 +30,7 @@ LIMIT = 45_000_000
 _LOCK = threading.RLock()
 _DOWNLOAD_SLOT = threading.BoundedSemaphore(1)
 _CACHE: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+_PROOF: dict[str, tuple[str,str]] = {}
 _FAILED: OrderedDict[str, float] = OrderedDict()
 
 class MediaEngineError(RuntimeError):
@@ -153,7 +154,7 @@ def download_player(url: str) -> bytes:
     now=time.monotonic()
     with _LOCK:
         hit=_CACHE.get(url)
-        if hit and now-hit[0]<7200:
+        if hit and now-hit[0]<7200 and url in _PROOF:
             _CACHE.move_to_end(url);return hit[1]
         if now-_FAILED.get(url,-1e9)<300: raise MediaEngineError('MEDIA_ENGINE_RETRY_COOLDOWN')
     if not _DOWNLOAD_SLOT.acquire(blocking=False): raise MediaEngineError('MEDIA_ENGINE_BUSY')
@@ -163,7 +164,7 @@ def download_player(url: str) -> bytes:
         if not tools: raise MediaEngineError('MEDIA_ENGINE_NOT_INSTALLED: Tools/MediaEngine/Install.cmd')
         with tempfile.TemporaryDirectory(prefix='video-',dir=_root()) as scratch:
             tmp=Path(scratch); dest=tmp/'clip.mp4'
-            base=[tools/'yt-dlp.exe','--ignore-config','--no-playlist','--no-cache-dir','--no-progress','--no-warnings','--no-mtime','--socket-timeout','15','--retries','1','--fragment-retries','1','--concurrent-fragments','1','--max-filesize','44M','--match-filter','duration <= 1800 & !is_live','--ffmpeg-location',tools,'--js-runtimes','deno:'+str(tools/'deno.exe')]
+            base=[tools/'yt-dlp.exe','--ignore-config','--no-playlist','--no-cache-dir','--no-progress','--no-warnings','--no-mtime','--write-info-json','--no-write-playlist-metafiles','--socket-timeout','15','--retries','1','--fragment-retries','1','--concurrent-fragments','1','--max-filesize','44M','--match-filter','duration <= 1800 & !is_live','--ffmpeg-location',tools,'--js-runtimes','deno:'+str(tools/'deno.exe')]
             formats=(
                 'b[height<=720][ext=mp4][vcodec^=avc1][filesize<=44M]/bv*[height<=720][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4][vcodec^=avc1]',
                 'b[height<=360][ext=mp4][vcodec^=avc1]/bv*[height<=360][ext=mp4][vcodec^=avc1]+ba[ext=m4a]',
@@ -177,13 +178,22 @@ def download_player(url: str) -> bytes:
                     fallback=tmp/'lower-resolution';fallback.mkdir();dest=fallback/'clip.mp4'
                 try:
                     _run(base+['--format',fmt,'--merge-output-format','mp4','--output',str(dest),'--',canonical],max(1,remaining),cwd=dest.parent,diagnose=True)
-                    validate_file(dest,tools/'ffprobe.exe');data=dest.read_bytes();break
+                    validate_file(dest,tools/'ffprobe.exe')
+                    sidecar=dest.with_suffix('.info.json')
+                    if not sidecar.is_file() or not 0<sidecar.stat().st_size<=4_000_000:
+                        raise MediaEngineError('MEDIA_ENGINE_METADATA_RECEIPT_MISSING')
+                    from .player_integrity_2412 import validated_metadata_title
+                    title=validated_metadata_title(json.loads(sidecar.read_text('utf-8')),canonical)
+                    if not title:raise MediaEngineError('MEDIA_ENGINE_METADATA_IDENTITY_MISMATCH')
+                    data=dest.read_bytes();break
                 except MediaEngineError as exc:
                     if index or str(exc) not in {'MEDIA_ENGINE_FILE_SIZE','MEDIA_ENGINE_FORMAT_UNAVAILABLE'} or deadline-time.monotonic()<30:
                         raise
         with _LOCK:
             _CACHE[url]=(time.monotonic(),data);_CACHE.move_to_end(url)
-            while len(_CACHE)>2: _CACHE.popitem(last=False)
+            _PROOF[url]=(hashlib.sha256(data).hexdigest(),title)
+            while len(_CACHE)>2:
+                evicted,_=_CACHE.popitem(last=False);_PROOF.pop(evicted,None)
             _FAILED.pop(url,None)
         return data
     except (MediaEngineError, OSError, ValueError) as exc:

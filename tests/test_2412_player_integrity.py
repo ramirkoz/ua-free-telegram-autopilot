@@ -37,12 +37,12 @@ def test_provider_identity_mismatch():
 
 def test_prepared_digest_and_article_revalidation():
     data=b"example"; item=SimpleNamespace(source_url=GOOD,data=data,digest=hashlib.sha256(data).hexdigest())
-    with patch.object(engine,"_CACHE",{GOOD:(time.monotonic(),data)}),patch.object(gate,"_provider_title",return_value=("Steve Buscemi World of Tanks Christmas film","PASS")):
+    with patch.object(engine,"_CACHE",{GOOD:(time.monotonic(),data)}),patch.object(engine,"_PROOF",{GOOD:(item.digest,"Steve Buscemi World of Tanks Christmas film")}):
         assert check_prepared_player(item,MUSE)=="PASS"
         assert check_prepared_player(item,SANDVIK)=="MEDIA_ENGINE_SEMANTIC_UNVERIFIED"
         item.data=b"different"
         assert check_prepared_player(item,MUSE)=="MEDIA_ENGINE_PREPARED_DIGEST_MISMATCH"
-    with patch.object(engine,"_CACHE",{}),patch.object(gate,"_provider_title",return_value=("Steve Buscemi World of Tanks Christmas film","PASS")):
+    with patch.object(engine,"_CACHE",{}),patch.object(engine,"_PROOF",{GOOD:(item.digest,"Steve Buscemi World of Tanks Christmas film")}):
         item.data=data
         assert check_prepared_player(item,MUSE)=="MEDIA_ENGINE_PREPARED_RECEIPT_MISSING"
 

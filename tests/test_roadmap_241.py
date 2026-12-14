@@ -73,17 +73,20 @@ def test_repair_with_exact_evidence_is_confirmed_once(tmp_path,monkeypatch):
     store,ch,a,text=case(tmp_path);quote=text.split('.')[0]+'.';v=verdict();v['checks']['lead']=False
     v.update(verdict='fix',reason_uk='Уточнити лід.',issues=[dict(type='lost_lead',quote=quote,replacement='Вийшов офіційний трейлер «Соніка 4».',evidence=brief(p._source(a))['lead_evidence'])])
     calls=[]
+    revised='Вийшов офіційний трейлер «Соніка 4».'+text[len(quote):]
     def run(prompt,**kw):
         purpose=kw['purpose'];calls.append(purpose)
-        raw={'editorial_selector':json.dumps(brief(p._source(a))),'writer':text,'reader_gate':json.dumps(v if calls.count('reader_gate')==1 else verdict())}[purpose]
+        if purpose=='final_editor':
+            assert 'replacement' not in prompt.split('diagnostics',1)[-1].casefold()
+        raw={'editorial_selector':json.dumps(brief(p._source(a))),'writer':text,'final_editor':revised,'reader_gate':json.dumps(v if calls.count('reader_gate')==1 else verdict())}[purpose]
         if kw.get('validator'):kw['validator'](raw)
-        return AIResult(raw,'openrouter','fixture','fixture')
+        return AIResult(raw,'openrouter','openai/gpt-6-luna' if purpose in ('writer','final_editor') else 'mistralai/mistral-nemo','fixture')
     g=Mock();g.run.side_effect=run;engine=EditorialEngine(store,g)
     monkeypatch.setattr(p,'qa',lambda *a:())
     selection=engine.select(ch,a);out=engine.write(ch,a,selection)
-    assert out.final_text!=text and p.acceptance(store,ch,a,out.final_text)
+    assert out.final_text==revised and out.final_text!=text and p.acceptance(store,ch,a,out.final_text)
     engine.write(ch,a,selection)
-    assert calls==['editorial_selector','writer','reader_gate','reader_gate']
+    assert calls==['editorial_selector','writer','reader_gate','final_editor','reader_gate']
 
 @pytest.mark.parametrize('aid', [131996,132279])
 def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid):
@@ -96,7 +99,7 @@ def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid):
         purpose=kw['purpose'];calls.append(purpose)
         raw={'monitoring_selector':json.dumps(b),'writer':text,'reader_gate':json.dumps(verdict())}[purpose]
         if kw.get('validator'):kw['validator'](raw)
-        return AIResult(raw,'openrouter','fixture','fixture')
+        return AIResult(raw,'openrouter','openai/gpt-6-luna' if purpose in ('writer','final_editor') else 'mistralai/mistral-nemo','fixture')
     g=Mock();g.run.side_effect=run
     out=EditorialEngine(store,g).process_article(a['id'])
     assert out.decision==Decision.PUBLISH,out.reason

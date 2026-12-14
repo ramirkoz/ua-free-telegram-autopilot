@@ -1001,6 +1001,16 @@ class AIGateway:
                 ordered_paid.sort(key=lambda slot: (slot.model.casefold().endswith("-pro"),
                     self._contract_unreliable(purpose, slot.model),
                     estimated_request_usd(prices[slot.model], len(text_prompt), max_output_tokens)))
+        # 2.4.16: the owner copy rule applies even to manual routes. Known
+        # nonzero pricing and the exact approved model list are mandatory.
+        from .writing_quality_2416 import COPY_PURPOSES, paid_copy_slot
+        if str(purpose or "").casefold() in COPY_PURPOSES:
+            direct = []
+            if not auto_copy:
+                try: prices = {row.id: row for row in model_catalog()}
+                except Exception: prices = {}
+            ordered_paid = [slot for slot in ordered_paid if paid_copy_slot(slot, prices.get(slot.model))]
+            auto_copy = True  # retain cost admission for explicit manual routes too
         if purpose in {"editorial_selector", "monitoring_selector"} and not getattr(cfg, "openrouter_models", None):
             # LIVE 2.3.69: Solar Mini returned valid selector decisions; prefer
             # it only when already admitted by the catalog and not demoted.
@@ -1201,6 +1211,8 @@ class AIGateway:
                     )
                 finally:
                     lock.release()
+                if str(purpose or "").casefold() in COPY_PURPOSES and runtime_model != slot.model:
+                    raise ProviderAPIError("COPY2416_UNAPPROVED_RESPONSE_MODEL", kind="bad_response")
                 if not output:
                     raise ProviderAPIError("Provider returned empty text", kind="bad_response")
 

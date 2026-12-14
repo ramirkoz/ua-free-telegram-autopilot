@@ -93,11 +93,11 @@ class VideoRecoveryTests(unittest.TestCase):
     def test_retry_even_if_link_found(self):
         channel=ChannelConfig(2,'PROD','@test');a=article({'video_links':[LINK]})
         old=MediaBundle((MediaItem('image',IMAGE),),video_link=LINK,video_links=(LINK,))
-        new=MediaBundle((MediaItem('video',DIRECT),),video_fallback_items=(MediaItem('image',IMAGE),))
+        new=MediaBundle((MediaItem('video',DIRECT),),video_fallback_items=(MediaItem('image',IMAGE),),provenance=(('video',DIRECT,'ARTICLE_HTML5'),('image',IMAGE,'ARTICLE_DOM')))
         r=CollectedArticle('1',TITLE,URL,BODY,None,['video|'+DIRECT],json.dumps({'blocks':[]}))
         with patch('telegram_autopilot.collector.hydrate_article_page',return_value=r) as hydrate,patch('telegram_autopilot.v2.publisher.build_publication_media_bundle',return_value=new):
             actual=Publisher(None)._recover_expected_video_2374(channel,a,URL,old,set())
-        hydrate.assert_called_once();self.assertEqual(actual.items,new.items);self.assertEqual(actual.video_link,LINK)
+        hydrate.assert_called_once();self.assertEqual(actual.items,new.items);self.assertEqual(actual.video_link,'');self.assertEqual(actual.video_links,())
 
     def test_recovery_does_not_touch_telegram(self):
         old=MediaBundle((MediaItem('image',IMAGE),),source_kind='telegram',video_link=LINK)

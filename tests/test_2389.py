@@ -67,4 +67,12 @@ def test_reader_rules_and_clarity():
  prompts=[]
  def run(prompt,**kw):
   prompts.append(prompt);raw=json.dumps(dict(lead=True,concise=True,clear=True,coherent=True,natural_ukrainian=True,complete=False,grounded=True,reason='NO_STORY: рутинний анонс'));kw['validator'](raw);return SimpleNamespace(text=raw)
- assert review(SimpleNamespace(run=run),C,a,a['final_text'])[0]==('complete',);assert 'Тему вже відібрано' in prompts[0] and 'Не переоцінюй' in prompts[0] and 'NO_STORY' not in prompts[0]
+ assert review(SimpleNamespace(run=run),C,a,a['final_text'])[0]==('complete',)
+ from telegram_autopilot.v2.editorial_policy_2415 import LEGACY_REVIEW_RULE
+ from telegram_autopilot.v2.editorial_core_24 import reader_prompt
+ assert 'Тему вже відібрано' in prompts[0] and 'Не переоцінюй' in prompts[0]
+ # Prior selection is not permission to publish owner-excluded topics.
+ assert LEGACY_REVIEW_RULE in prompts[0]
+ assert 'complete=false, reason=NO_STORY:' in prompts[0]
+ for lane in ('science','regional'):
+  assert LEGACY_REVIEW_RULE not in reader_prompt(lane,'Title','Source','Post',hook='Evidence')

@@ -47,6 +47,8 @@ class MediaBundle:
     # 2.2.3: typed reasons for discarded source candidates, e.g. (("http_403", 11),).
     drop_reasons: tuple[tuple[str, int], ...] = ()
     video_fallback_items: tuple[MediaItem, ...] = ()
+    provenance: tuple[tuple[str,str,str], ...] = ()
+    central_source_video: bool = False
 
     @property
     def count(self) -> int:
@@ -170,8 +172,11 @@ def build_media_bundle(article: Mapping[str, Any] | Any, *, max_items: int = 24)
         meta = layout.get("featured_meta")
         if isinstance(meta, dict):
             web_media_source = str(meta.get("provenance") or "")
+    from ..media_provenance_2414 import evidence_for, central_source_video
+    proof=evidence_for(article) if source_kind!="telegram" else ()
     return MediaBundle(
         tuple(items), source_kind, source_message_ids, stitched, declared, source_count,
+        provenance=proof,central_source_video=central_source_video(article,proof) if source_kind!="telegram" else False,
         gallery_detected=gallery_detected, gallery_items_found=gallery_items_found,
         gallery_items_kept=min(gallery_items_found, len(items)), video_embed_count=video_embed_count,
         web_media_source=web_media_source,
@@ -334,6 +339,7 @@ def build_publication_media_bundle(
         media_validation_error=validation_error,
         drop_reasons=drop_reasons,
         video_fallback_items=fallback_items,
+        provenance=raw.provenance,central_source_video=raw.central_source_video,
     )
 
 def media_asset_keys(values: Any) -> set[str]:

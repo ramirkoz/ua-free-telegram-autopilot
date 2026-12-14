@@ -198,6 +198,9 @@ def reader_prompt(lane, title, source, text, *, hook='', creative=False, verifie
         f'JSON з булевими полями {fields} та reason українською (конкретний недолік до 160 символів). '
         'Якщо головний факт втрачено, reason починай LOST_HOOK:. Не відхиляй через синонім.'
     ]
+    if lane=='creative':
+        from .editorial_policy_2415 import LEGACY_REVIEW_RULE
+        rules.append(LEGACY_REVIEW_RULE)
     # Delimit untrusted content. Deterministic nonce derived from all inputs,
     # rehash if it occurs in the supplied data.
     data = '\0'.join((title, source, text, hook)); nonce = hashlib.sha256(data.encode()).hexdigest()[:16]
