@@ -84,7 +84,9 @@ def test_independent_no_story_terminal_no_rewrite(tmp_path,monkeypatch):
     assert calls==['editorial_selector','writer','reader_gate']
     assert not p.acceptance(store,ch,a,text)
 
-def test_old_paid_repair_receipt_revalidated_without_rewrite(tmp_path):
+def test_old_paid_repair_receipt_revalidated_without_rewrite(tmp_path, monkeypatch):
+    # This offline receipt fixture does not exercise a local dictionary service.
+    monkeypatch.setattr(p, 'inspect_spelling', lambda text: {'state':'UNAVAILABLE','words':[]})
     store,ch,a,text=case(tmp_path); token=p.key(ch,a,'accepted',text)
     p.put_receipt(store,a['id'],'accepted',token,dict(reason='old',policy_244=True,creative_revision='creative-value-2415-v1',copy_revision=p.COPY_REVISION,copy_provider='openrouter',copy_model='openai/gpt-6-luna'))
     g=Mock();g.run.return_value=NS(text=json.dumps(verdict()))
