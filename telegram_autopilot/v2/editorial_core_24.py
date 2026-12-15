@@ -187,16 +187,17 @@ def reader_prompt(lane, title, source, text, *, hook='', creative=False, verifie
     if lane in ('science','creative'):
         fields += ', lead, concise'
     rules = [
-        'Незалежний редактор POST. Звір тему і кут ANGLE з SOURCE, не оцінюй популярність заново.',COMMON,
+        'Незалежний редактор POST. Тему вже відібрано. Не переоцінюй популярність; незалежно звір тему і кут ANGLE з SOURCE та чинними виключеннями.',COMMON,
         'clear: хто що зробив; coherent: логіка; natural_ukrainian: грамотна мова; complete: головний факт та істотні умови; '
         'grounded: факти з SOURCE; lead: факт на початку; concise: без води й повторів; interesting: конкретна читацька цінність. '
-        'Не вимагай другорядних подробиць, синонімів чи непідтверджених фактів. Збережи невизначеність.',
+        'Не вимагай шаблонних дисклеймерів, другорядних подробиць, синонімів чи непідтверджених фактів. Збережи реальну невизначеність. Не став true лише тому, що текст загалом схожий на новину: перевір кожне поле.',
         'Для місцевої новини достатньо одного повного речення; не вимагай розважальності.' if lane=='regional' else '',
         'Це перевірене уточнення, не вимагай повтору всього зведення.' if verified_update else '',
         f'JSON: булеві поля {fields}, reason українською (до 160 символів). Втрата головного факту: LOST_HOOK:.'
     ]
     if lane=='creative':
-        rules.append('ПРОДАНО!: оригінальний дизайн (Piaget), творчість, цікаві нові дослідження — так; банальний урок про ходіння, плітки, рутина, каталог — ні. Якщо немає самостійного факту SOURCE, complete=false, reason=NO_STORY:. Не вигадуй кут.')
+        from .editorial_policy_2415 import LEGACY_REVIEW_RULE
+        rules.append(LEGACY_REVIEW_RULE)
     elif lane=='science':
         from .editorial_policy_2420 import LEGACY_REVIEW_RULE
         rules.append(LEGACY_REVIEW_RULE)

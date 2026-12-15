@@ -280,7 +280,7 @@ def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     role=lane(channel) if channel is not None else ''
     policy={'regional':'Відхиляй оперативні статуси, не вимагай розважальності; підтверджені наслідки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
     rules=COMMON+'\n'+policy+('\nНезалежно звір POST із SOURCE, не лише BRIEF. Збережи дати, атрибуцію, умови, must_keep й невизначеність. '
-        'Ти контролер, не автор. Слабка тема: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. '
+        'Ти контролер, не автор. Текст має звучати самостійним голосом редакції. Не ремонтуй слабку тему: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. Не вимагай службових фактчек-застережень; збережи істотну невизначеність і конкретну атрибуцію. '
         'JSON verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding}: усі булеві; '
         'reason_uk до 240 символів; issues (0–6) [{type,quote,replacement}]. '
         'type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. '
