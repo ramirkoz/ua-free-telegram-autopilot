@@ -849,6 +849,7 @@ class SupervisorService:
             return {"scope":"unavailable", "error":"RUNTIME_ECONOMICS_READ_FAILED"}
 
     def build_snapshot(self) -> dict[str, Any]:
+        from ..network import adaptive_network_status
         runtime = self.runtime.health_snapshot()
         enabled_rows = self.store.list_channels(enabled_only=True)
         enabled = {str(int(r["id"])): str(r["name"]) for r in enabled_rows}
@@ -951,6 +952,7 @@ class SupervisorService:
             "models": list(runtime.get("models") or []),
             "ai": {"healthy": healthy, "total": ai_total, "configured": ai_configured, "state": ai_state, "blocked_jobs": ai_blocked},
             "ai_usage": self.store.ai_usage_summary(24),
+            "adaptive_network": adaptive_network_status(),
             # 2.3.27: actual OpenRouter charges and COMMITTED deliveries in
             # matching rolling windows; 3 completed Kyiv calendar days separate.
             "ai_economics_237": self._safe_ai_economics_237(),
