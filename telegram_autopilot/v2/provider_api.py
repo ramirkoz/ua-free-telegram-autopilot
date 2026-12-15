@@ -230,6 +230,28 @@ def _request_json(
     if headers:
         request_headers.update({str(k): str(v) for k, v in headers.items()})
 
+    # Opt-in deployment policy only. One bounded request; never replay an
+    # ambiguous completion or switch transport on an HTTP refusal.
+    from ..adaptive_transport import approved_local_proxy, eligible
+    if host == "openrouter.ai" and approved_local_proxy() and eligible(url, 0):
+        from ..network import NetworkError, fetch_url
+        _pace_host(host)
+        try:
+            result = fetch_url(url, method=str(method or "POST").upper(),
+                               headers=request_headers, body=body,
+                               timeout=max(3, int(timeout_seconds)),
+                               max_bytes=4 * 1024 * 1024, max_redirects=0,
+                               allow_http_errors=True)
+        except NetworkError as exc:
+            raise ProviderAPIError("OpenRouter adaptive transport failed", kind="network") from exc
+        status, response_headers, raw = result.status, result.headers, result.body
+        if status >= 400:
+            raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers)
+        try:
+            return status, response_headers, json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProviderAPIError("Provider returned invalid JSON envelope", kind="bad_response", status=status) from exc
+
     request = Request(url, data=body, headers=request_headers, method=str(method or "POST").upper())
     opener = build_opener(ProxyHandler(), HTTPSHandler(context=ssl.create_default_context()))
     last_error: ProviderAPIError | None = None
