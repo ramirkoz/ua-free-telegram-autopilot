@@ -230,10 +230,12 @@ def _request_json(
     if headers:
         request_headers.update({str(k): str(v) for k, v in headers.items()})
 
-    # Opt-in deployment policy only. One bounded request; never replay an
-    # ambiguous completion or switch transport on an HTTP refusal.
+    # The native release-qualified Portable selects ordinary network access
+    # before sending any provider request; explicit legacy deployments still
+    # use the same adapter. Never replay an ambiguous paid completion.
     from ..adaptive_transport import approved_local_proxy, eligible
-    if host == "openrouter.ai" and approved_local_proxy() and eligible(url, 0):
+    from ..free_vpn_transport import release_enabled
+    if host == "openrouter.ai" and (release_enabled() or approved_local_proxy()) and eligible(url, 0):
         from ..network import NetworkError, fetch_url
         _pace_host(host)
         try:
@@ -243,7 +245,9 @@ def _request_json(
                                max_bytes=4 * 1024 * 1024, max_redirects=0,
                                allow_http_errors=True)
         except NetworkError as exc:
-            raise ProviderAPIError("OpenRouter adaptive transport failed", kind="network") from exc
+            error = ProviderAPIError("OpenRouter adaptive transport failed", kind="network")
+            error.request_sent = exc.request_sent
+            raise error from exc
         status, response_headers, raw = result.status, result.headers, result.body
         if status >= 400:
             raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers)
