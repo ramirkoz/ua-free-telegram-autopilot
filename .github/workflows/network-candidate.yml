@@ -1,8 +1,8 @@
-name: Native Windows 2.4.24 free VPN candidate (no publication)
+name: Parallel native acceptance for 2.4.24 (full regressions run separately)
 
 on:
   push:
-    branches: [feat/embedded-free-network]
+    branches: [qa/2.4.24-native-portable]
     paths:
       - '.github/workflows/network-candidate.yml'
       - 'VERSION.txt'
@@ -55,14 +55,14 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m pip install --disable-pip-version-check -r requirements-test.txt
 
-      - name: Compile and run regression suite
+      - name: Compile and qualify changed native transport on Windows
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           python -m compileall -q telegram_autopilot tests app_v2.py
           if ($LASTEXITCODE -ne 0) { throw 'compileall failed' }
-          python -m pytest -q
-          if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
+          python -m pytest -q tests/test_free_vpn.py tests/test_free_vpn_transport.py tests/test_v2_native_openrouter_dispatch.py tests/test_adaptive_transport.py tests/test_network_selftest.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native transport regressions failed' }
           python -m pytest -q tests/test_v2_migration_windows.py tests/test_v2_credentials_migration.py
           if ($LASTEXITCODE -ne 0) { throw 'migration regressions failed' }
           python -c "import openai_codex; from telegram_autopilot import __version__; from telegram_autopilot.v2 import V2_VERSION; assert __version__ == V2_VERSION == '$env:VERSION'; print('SOURCE_CODEX_AND_VERSION_OK', getattr(openai_codex,'__version__','unknown'))"
