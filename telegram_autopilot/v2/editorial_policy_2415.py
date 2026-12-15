@@ -15,7 +15,17 @@ RULE = ('ПРОДАНО!: назви підтверджену SOURCE ідею ч
         'Так: Piaget з незвичайною емаллю і метеоритом; нове дослідження впливу забруднення на легені. Не вимагай вірусності, слави чи продажів.')
 REVIEW_RULE = RULE + (' Незалежно від BRIEF встанови головну тему SOURCE. '
                      'Без підтвердженої самостійної цінності — NO_STORY: відхилити, не ремонтувати і не вигадувати інший кут.')
-LEGACY_REVIEW_RULE = REVIEW_RULE + ' У такому разі complete=false, reason=NO_STORY: немає самостійної редакційної цінності.'
+# The legacy boolean reader has a separate instruction budget. Keep the same
+# owner exclusions and positive calibration, without repeating the selector text.
+LEGACY_REVIEW_RULE = (
+    'ПРОДАНО!: підтверджена SOURCE ідея чи результат, цікаві поза компанією, містом або фан-клубом. '
+    'Ні: особисті плітки, розлучення, H3 Podcast після скандалу, рутинні відкриття, найм, HR/CSR, школа Shunraku, '
+    'банальний урок про ходіння, довідка без нового факту. '
+    'Так: оригінальний дизайн, реклама, творчість, дослідження, незвичайна бізнес-механіка, трейлери, відкликання авто, '
+    'атрибутовані витоки GTA 6, Piaget (емаль і метеорит), нове дослідження впливу забруднення на легені. '
+    'Не вигадуй ефекту з намірів чи слави. Відео не критерій; не вимагай вірусності, слави, продажів. '
+    'Незалежно від BRIEF звір тему SOURCE; без самостійної цінності complete=false, reason=NO_STORY:. Не ремонтуй тему, не вигадуй кут.'
+)
 EXACT_SLUG = 'ethan-klein-returns-to-h3-podcast-channel-with-plans-to-run-the-show-himself-3435931'
 EXACT_TITLE = 'ethan klein returns to h3 podcast channel with plans to run the show himself'
 SCHOOL_SLUG = 'conveyor-belt-sushi-restaurant-in-japan-is-hiring-more-foreign-workers-so-it-opened-its-own-language-school'
