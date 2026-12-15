@@ -150,6 +150,14 @@ class SupervisorService:
             try:
                 cfg = self.config
                 if cfg.enabled:
+                    # Nonblocking direct API self-test; respect disabled provider.
+                    try:
+                        from ..network import schedule_network_selftest
+                        secrets = load_secrets()
+                        key = secrets.openrouter_api_key if secrets.openrouter_enabled else ""
+                        schedule_network_selftest(key)
+                    except Exception:
+                        pass
                     snapshot = self.write_snapshot()
                     incidents = self.evaluate(snapshot, cfg)
                     self._handle_incidents(snapshot, incidents, cfg)
