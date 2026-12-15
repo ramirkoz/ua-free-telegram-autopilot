@@ -1,8 +1,8 @@
-name: Native Windows candidate (no publication)
+name: Native Windows 2.4.24 free VPN candidate (no publication)
 
 on:
   push:
-    branches: [feat/adaptive-network-core-phase1]
+    branches: [feat/embedded-free-network]
     paths:
       - '.github/workflows/network-candidate.yml'
       - 'VERSION.txt'
@@ -67,6 +67,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'migration regressions failed' }
           python -c "import openai_codex; from telegram_autopilot import __version__; from telegram_autopilot.v2 import V2_VERSION; assert __version__ == V2_VERSION == '$env:VERSION'; print('SOURCE_CODEX_AND_VERSION_OK', getattr(openai_codex,'__version__','unknown'))"
           if ($LASTEXITCODE -ne 0) { throw 'Codex/version source gate failed' }
+
+      - name: Verify owned VPN guardian on Windows
+        shell: pwsh
+        run: |
+          @'
+          import os, subprocess, sys, time, uuid
+          from telegram_autopilot import free_vpn
+          name = "UA_FREE_TEMP_" + uuid.uuid4().hex
+          child = f"""
+          import os
+          from telegram_autopilot import free_vpn
+          guardian=free_vpn._start_guardian({name!r},free_vpn._best_default_index())
+          free_vpn._ps("Add-VpnConnection -Name '{name}' -ServerAddress 'example.invalid' -TunnelType Sstp -EncryptionLevel Required -AuthenticationMethod MSChapv2 -SplitTunneling -Force | Out-Null")
+          print("PROFILE_CREATED",flush=True)
+          os._exit(0)
+          """
+          child = "\n".join(line.strip() for line in child.splitlines())
+          result=subprocess.run([sys.executable,"-c",child],capture_output=True,text=True,timeout=45)
+          assert result.returncode==0 and "PROFILE_CREATED" in result.stdout, result.stderr
+          for _ in range(15):
+              count=free_vpn._ps(f"@(Get-VpnConnection | Where-Object {{$_.Name -eq '{name}'}}).Count").strip()
+              if count=="0":
+                  print("NATIVE_GUARDIAN_PARENT_DEATH_OK")
+                  break
+              time.sleep(1)
+          else:
+              raise AssertionError("Owned profile remained after worker exit")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Native VPN guardian test failed" }
 
       - name: Enforce clean active V2 contract
         shell: pwsh
@@ -288,6 +317,47 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Packaged Kyiv zoneinfo/editorial smoke failed' }
           } finally { Pop-Location }
           
+      - name: Qualify exact packaged V2 native OpenRouter route
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=$env:PORTABLE_STAGE
+          New-Item -ItemType File -Path (Join-Path $stage 'FREE_VPN_QUALIFIED') | Out-Null
+          Push-Location $stage
+          try {
+            @'
+          from telegram_autopilot import free_vpn
+          from telegram_autopilot.network import adaptive_network_status, invalidate_adaptive_network
+          from telegram_autopilot.free_vpn_transport import release_enabled
+          from telegram_autopilot.v2.provider_api import _request_json
+          import uuid
+          before=free_vpn._best_default_index()
+          assert release_enabled(), "Native VPN not enabled in exact Portable"
+          sentinel="UA_FREE_FOREIGN_"+uuid.uuid4().hex
+          free_vpn._ps(f"Add-VpnConnection -Name '{sentinel}' -ServerAddress 'example.invalid' -TunnelType Sstp -EncryptionLevel Required -AuthenticationMethod MSChapv2 -SplitTunneling -Force | Out-Null")
+          try:
+              try:
+                  status, headers, result = _request_json("https://openrouter.ai/api/v1/models", method="GET", timeout_seconds=45, single_request=True)
+                  state=adaptive_network_status()["native_free_vpn"]["state"]
+                  print("PACKAGED_V2_NATIVE_ROUTE",state,"HTTP",status,flush=True)
+                  assert state=="VPN_READY", "Direct fallback was used, not VPN"
+                  assert status==200 and isinstance(result.get("data"),list) and result["data"]
+                  assert free_vpn._best_default_index()==before
+              finally:
+                  invalidate_adaptive_network()
+              assert free_vpn._best_default_index()==before
+              assert free_vpn._ps("@(Get-VpnConnection | Where-Object {$_.Name -like 'UA_FREE_TEMP_*'}).Count").strip()=="0"
+              assert free_vpn._ps(f"@(Get-VpnConnection | Where-Object {{$_.Name -eq '{sentinel}'}}).Count").strip()=="1", "External profile ownership violated"
+              print("PACKAGED_V2_NATIVE_OPENROUTER_PUBLIC_OK")
+              print("PACKAGED_NATIVE_FOREIGN_PROFILE_PRESERVED")
+          finally:
+              free_vpn._ps(f"Remove-VpnConnection -Name '{sentinel}' -Force | Out-Null")
+          '@ | & .\_runtime_console.exe -I -
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged V2 native VPN qualification failed' }
+          } finally {
+            Pop-Location
+          }
+
       - name: Validate real first-run Codex bootstrap
         shell: pwsh
         run: |
@@ -398,6 +468,27 @@ jobs:
           Write-Host "PORTABLE_ZIP_BYTES=$portableBytes"
           if ($portableBytes -gt 83886080) { throw "Portable ZIP is bloated: $portableBytes bytes exceeds 80 MiB guard" }
 
+          @'
+          import sys, zipfile
+          from pathlib import Path, PurePosixPath
+          archive=Path(sys.argv[1])
+          version=sys.argv[2]
+          with zipfile.ZipFile(archive) as z:
+              names=z.namelist()
+              assert z.testzip() is None, "CRC failure"
+              assert len(names)==len(set(names)), "Duplicate paths"
+              assert all("\\" not in n and not n.startswith("/") and ".." not in PurePosixPath(n).parts for n in names), "Unsafe ZIP paths"
+              assert z.read("VERSION.txt").decode().strip()==version
+              assert z.read("PUBLIC_VERSION.txt").decode().strip()==version
+              assert z.read("V2_VERSION.txt").decode().strip()==version
+              assert "FREE_VPN_QUALIFIED" in names
+              assert "telegram_autopilot/free_vpn.py" in names and "telegram_autopilot/free_vpn_transport.py" in names
+              assert not any(n.startswith("Data/") or n.startswith("Tools/Codex/") or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env")) for n in names), "Runtime data in Portable"
+          print("V2_NATIVE_RELEASE_ZIP_OK")
+          '@ | Set-Content (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') -Encoding utf8
+          python (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') $portableZip $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'V2 Portable ZIP validation failed' }
+
           $sourceName="UA_FREE_Telegram_Autopilot_v$env:VERSION`_Source"
           $sourceStage=Join-Path $dist $sourceName
           New-Item -ItemType Directory -Force -Path $sourceStage | Out-Null
@@ -425,12 +516,22 @@ jobs:
           "source_zip=$sourceZip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           "sha_file=$shaFile" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Archive exact release assets
+      - name: Archive exact portable and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: UA_FREE_Telegram_Autopilot_v${{ env.VERSION }}_UNQUALIFIED_NETWORK_CANDIDATE_ASSETS
+          name: UA_FREE_Telegram_Autopilot_v${{ env.VERSION }}_NATIVE_FREE_VPN_PORTABLE
           path: |
             ${{ steps.assets.outputs.portable_zip }}
+            ${{ steps.assets.outputs.sha_file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - name: Archive exact source candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: UA_FREE_Telegram_Autopilot_v${{ env.VERSION }}_NATIVE_FREE_VPN_SOURCE
+          path: |
             ${{ steps.assets.outputs.source_zip }}
             ${{ steps.assets.outputs.sha_file }}
           if-no-files-found: error
