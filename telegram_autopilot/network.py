@@ -258,13 +258,19 @@ from .adaptive_transport import AdaptiveTransport
 from .tunnel_lifecycle import TunnelLifecycle
 from .transport_profile import machine_profile
 from .network_selftest import DirectSelfTest
+from .free_vpn_transport import NativeVPNTransport, NativeRequestError
 
 _adaptive_transport = AdaptiveTransport(lambda url, **kwargs: _fetch_url_raw(url, **kwargs), RouteConnectivityError, NetworkError, lifecycle=TunnelLifecycle(), profile=machine_profile)
+
+_native_vpn_transport = NativeVPNTransport(lambda url, **kwargs: _adaptive_transport.fetch(url, **kwargs))
 
 
 @wraps(_fetch_url_raw)
 def fetch_url(url: str, **kwargs) -> HttpResponse:
-    return _adaptive_transport.fetch(url, **kwargs)
+    try:
+        return _native_vpn_transport.fetch(url, **kwargs)
+    except NativeRequestError as exc:
+        raise NetworkError(str(exc), request_sent=exc.request_sent) from None
 
 
 _direct_selftest = DirectSelfTest(lambda url, **kwargs: _fetch_url_raw(url, **kwargs), RouteConnectivityError)
@@ -275,8 +281,10 @@ def schedule_network_selftest(api_key: str) -> None:
 
 
 def adaptive_network_status() -> dict:
-    return {**_adaptive_transport.snapshot(), "direct_key_selftest": _direct_selftest.snapshot()}
+    return {**_adaptive_transport.snapshot(), "direct_key_selftest": _direct_selftest.snapshot(),
+            "native_free_vpn": _native_vpn_transport.snapshot()}
 
 
 def invalidate_adaptive_network() -> None:
+    _native_vpn_transport.close()
     _adaptive_transport.invalidate()
