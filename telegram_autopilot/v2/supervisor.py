@@ -150,6 +150,14 @@ class SupervisorService:
             try:
                 cfg = self.config
                 if cfg.enabled:
+                    # Nonblocking direct API self-test; respect disabled provider.
+                    try:
+                        from ..network import schedule_network_selftest
+                        secrets = load_secrets()
+                        key = secrets.openrouter_api_key if secrets.openrouter_enabled else ""
+                        schedule_network_selftest(key)
+                    except Exception:
+                        pass
                     snapshot = self.write_snapshot()
                     incidents = self.evaluate(snapshot, cfg)
                     self._handle_incidents(snapshot, incidents, cfg)
@@ -849,6 +857,7 @@ class SupervisorService:
             return {"scope":"unavailable", "error":"RUNTIME_ECONOMICS_READ_FAILED"}
 
     def build_snapshot(self) -> dict[str, Any]:
+        from ..network import adaptive_network_status
         runtime = self.runtime.health_snapshot()
         enabled_rows = self.store.list_channels(enabled_only=True)
         enabled = {str(int(r["id"])): str(r["name"]) for r in enabled_rows}
@@ -951,6 +960,7 @@ class SupervisorService:
             "models": list(runtime.get("models") or []),
             "ai": {"healthy": healthy, "total": ai_total, "configured": ai_configured, "state": ai_state, "blocked_jobs": ai_blocked},
             "ai_usage": self.store.ai_usage_summary(24),
+            "adaptive_network": adaptive_network_status(),
             # 2.3.27: actual OpenRouter charges and COMMITTED deliveries in
             # matching rolling windows; 3 completed Kyiv calendar days separate.
             "ai_economics_237": self._safe_ai_economics_237(),

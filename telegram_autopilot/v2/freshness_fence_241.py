@@ -142,7 +142,7 @@ def strict_runtime_source_rejection_2367(
     source_published_at: str, runtime_started_at: str,
     source_last_successful_check_at: str = "", *,
     discovered_at: str | None = None, now: datetime | None = None,
-    rolling_window_hours: int = 0, allow_prestart: bool = False,
+    rolling_window_hours: int = 0, allow_prestart: bool = False, current_day_only: bool = False,
 ) -> str:
     """Owner 2.3.67: no restart gap or inherited pre-start news.
 
@@ -160,6 +160,7 @@ def strict_runtime_source_rejection_2367(
         if source is None: return "SOURCE_DATE_UNVERIFIED"
         current_utc=current.astimezone(timezone.utc)
         if source > current_utc+timedelta(minutes=2): return "SOURCE_DATE_IN_FUTURE"
+        if current_day_only and source.astimezone(current.tzinfo).date() != current.date(): return "SOURCE_NOT_CURRENT_DAY"
         if source < current_utc-timedelta(hours=max(1,min(24,int(rolling_window_hours)))): return "SOURCE_TOO_OLD_2321"
         if discovered_at is not None:
             discovered=_aware(discovered_at)

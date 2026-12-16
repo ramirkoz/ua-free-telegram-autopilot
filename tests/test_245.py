@@ -93,7 +93,8 @@ def test_restored_film_is_central():
 @pytest.mark.parametrize('kind,link,passes',[('image','',False),('video','',True),('image','https://www.youtube.com/watch?v=abcdefghijk',False)])
 def test_prewrite_central_video(kind,link,passes):
     channel=SimpleNamespace(id=2,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:'required'))
-    bundle=MediaBundle((MediaItem(kind,'https://example.org/media.mp4' if kind=='video' else 'https://example.org/photo.jpg'),),video_link=link)
+    url='https://example.org/media.mp4' if kind=='video' else 'https://example.org/photo.jpg'
+    bundle=MediaBundle((MediaItem(kind,url),),video_link=link,provenance=((kind,url,'ARTICLE_HTML5' if kind=='video' else 'ARTICLE_SCHEMA_IMAGE'),))
     with patch('telegram_autopilot.v2.media_pipeline.build_publication_media_bundle',return_value=bundle),patch.object(pipeline,'central_video_intent',return_value=True),patch('telegram_autopilot.v2.publisher.Publisher') as pub:
         pub.return_value._recover_expected_video_2374.return_value=bundle
         if passes: assert ensure_media_for_editorial_writer(object(),channel,ARTICLE)==ARTICLE

@@ -84,7 +84,7 @@ def _scope(s,title,page):
     if len(h)!=1:return None
     heading=h[0]
     root=heading.find_parent("article")
-    if root is not None:return root
+    if root is not None and not any(_blocked(x) for x in [root,*root.parents]):return root
     body=s.select('[itemprop="articleBody"], .article-body, .article-content, .entry-content, .post-content')
     body=[x for x in body if not any(_blocked(p) for p in [x,*x.parents]) and x.find("p")]
     body=[x for x in body if not any(y is not x and y in x.parents for y in body)]
@@ -132,7 +132,12 @@ def page_receipt(html,page,title):
             for el in root.find_all(["img","video","source","iframe","embed","object"]):
                 if not _within(el,root,page):continue
                 if el.name=="img" or (el.name=="source" and el.find_parent("picture")):
-                    for url in [el.get("data-src"),el.get("data-original"),el.get("data-lazy-src"),_best_srcset(str(el.get("data-srcset") or "")),_best_srcset(str(el.get("srcset") or "")),el.get("src")]:
+                    # Match the extractor's explicit lazy-image attributes; exact
+                    # URLs are still bound to this independently scoped DOM node.
+                    urls=[el.get(k) for k in ("data-src","data-lazy-src","data-original","data-original-src","data-image-src","data-image")]
+                    urls.extend(_best_srcset(str(el.get(k) or "")) for k in ("data-srcset","data-lazy-srcset","srcset"))
+                    urls.append(el.get("src"))
+                    for url in urls:
                         add("image",url,"ARTICLE_DOM",alt=str(el.get("alt") or ""))
                 elif el.name=="video" or (el.name=="source" and el.find_parent("video")):
                     for url in (el.get("src"),el.get("data-src")):
@@ -149,7 +154,9 @@ def page_receipt(html,page,title):
                     if player and reason=="FOUND":add("iframe",player,"ARTICLE_PLAYER")
         nodes=_jsonld_nodes(html)
         articles=[n for n in nodes if _node_types(n)&_ARTICLE_TYPES and schema_matches(n,title,page)]
-        # Multiple matching but conflicting Article nodes are not an independent proof.
+        # Repeated identical JSON-LD blocks are common CMS output. Conflicting
+        # matching Article nodes still do not constitute independent proof.
+        articles=list({json.dumps(a,sort_keys=True,ensure_ascii=False):a for a in articles}.values())
         if len(articles)==1:
             a=articles[0]
             for key in ("image","thumbnailUrl","primaryImageOfPage"):

@@ -275,6 +275,11 @@ class Publisher:
                 featured = str(layout.get("featured") or "")
                 if featured and featured not in candidates:
                     candidates.insert(0, featured)
+            if force_provenance:
+                from ..media_provenance_2414 import evidence_for
+                proof_trial=dict(article, article_layout_json=json.dumps(layout,ensure_ascii=False))
+                from ..media import encode_media
+                candidates=list(dict.fromkeys([*candidates,*(encode_media(k,u) for k,u,_ in evidence_for(proof_trial) if k=="image")]))
             if not candidates:
                 return article, current, "no_source_media"
             from ..media import valid_public_media
@@ -292,9 +297,21 @@ class Publisher:
             for key in ("featured", "featured_meta", "featured_video", "blocks", "page_image_assets", "video_links", "video_embed_count", "gallery_detected", "article_identity", "media_diagnostics", "media_provenance_2414"):
                 if key in layout:
                     existing_layout[key] = layout[key]
-            if force_provenance and not layout.get("media_provenance_2414"):
-                return article,current,"provenance_unverified"
             existing_layout.pop("video_source_snapshot_2381", None)
+            if force_provenance:
+                from ..media_provenance_2414 import KEY, evidence_for, receipt, filter_bundle
+                # Keep exact item-level feed evidence across HTML refresh; do
+                # not carry over old page evidence or infer proof from a URL.
+                feed=[p for p in evidence_for(article) if p[2] in {"RSS_ITEM_IMAGE","RSS_ITEM_VIDEO"}]
+                existing_layout[KEY]=list(layout.get(KEY) or [])[:2]
+                if feed:
+                    existing_layout[KEY].append(receipt(source_url,str(article["title"] or ""),feed))
+                trial=dict(article)
+                trial.update(media_json=json.dumps(candidates[:24],ensure_ascii=False),
+                             article_layout_json=json.dumps(existing_layout,ensure_ascii=False))
+                checked=filter_bundle(build_publication_media_bundle(channel,trial,excluded_urls=excluded_urls),excluded_urls)
+                if not checked.count or checked.media_validation_error:
+                    return article,checked,"provenance_unverified"
             existing_layout["media_page_recovered"] = True
             self.store.update_article(
                 int(article["id"]), media_json=json.dumps(candidates[:24], ensure_ascii=False),
@@ -303,7 +320,9 @@ class Publisher:
             updated = self.store.get_article(int(article["id"]))
             if updated is None:
                 return article, current, "storage_missing"
-            recovered = build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
+            recovered = checked if force_provenance else build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
+            if force_provenance and hasattr(self.store,"recurrent_web_media_urls"):
+                recovered=filter_bundle(recovered,set(excluded_urls or ()) | self.store.recurrent_web_media_urls(int(article["id"])))
             if not recovered.count:
                 return updated, recovered, "filtered_by_media_policy"
             return updated, recovered, "recovered"
@@ -391,6 +410,20 @@ class Publisher:
               channel_id=channel_id, article_id=article_id, media_recovery=classification,
               media_recovery_attempt=attempt, retry_seconds=retry_seconds or 0)
         return "CENTRAL_VIDEO_REQUIRED_2387"
+
+    def _gallery_backoff_2422(self, article, bundle, channel_id, code):
+        article_id=int(article['id'])
+        classification,retry_seconds,attempt=self._media_recovery_plan(article,bundle)
+        detail=f"Неповна галерея: {code}; attempt={attempt}"
+        if classification=='permanent':
+            self.store.archive_permanent_missing_media(article_id,detail=detail)
+        else:
+            self.store.publication_backoff(article_id,blocked_by=BlockedBy.MEDIA,error_code=code,
+                detail=detail,retry_seconds=retry_seconds,count_attempt=False)
+        event('media','2422 essential gallery blocked',channel_id=channel_id,article_id=article_id,
+            code=code,attempt=attempt,classification=classification,selected=bundle.count,
+            gallery_items_found=bundle.gallery_items_found,gallery_items_kept=bundle.gallery_items_kept)
+        return code
 
     def _media_recovery_plan(self, article: Any, bundle: Any, *, video_expected: bool = False) -> tuple[str, int | None, int]:
         """Classify missing required media as recoverable/probe/permanent."""
@@ -700,7 +733,7 @@ class Publisher:
                 str(article["source_published_at"] or ""), started_at,
                 str(checkpoints.get(str(article["source_id"]), "")),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
             )
             if stale_reason == "SOURCE_PREDATES_RUNTIME_START":
                 from .retry_recovery_242 import allowed
@@ -862,6 +895,10 @@ class Publisher:
                     reason244=revalidate_ready_244(self.store,self._reader_gateway_2359,channel,article,current_text)
             except (GatewayExhausted,ArticleBudgetExhausted,ManualReview24,ValueError) as exc:
                 reason244="READY_POLICY_244: "+str(exc)
+            if reason244 and role244=='science' and reason244.startswith('SCIENCE_'):
+                self.store.reject_editorial_article(article_id,reason244)
+                event('editorial','2420 CTRL READY topic rejected',channel_id=channel_id,article_id=article_id,reason=reason244)
+                return reason244
             if reason244 and role244=='creative' and reason244.startswith('CREATIVE_'):
                 self.store.reject_editorial_article(article_id,reason244)
                 event('editorial','2415 creative READY rejected',channel_id=channel_id,article_id=article_id,reason=reason244)
@@ -1075,24 +1112,26 @@ class Publisher:
             self.store.recurrent_web_media_urls(article_id)
             if channel.mode == ChannelMode.EDITORIAL else set()
         )
+        partial=bool((self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"))
         if recurring:
             event(
                 "media", "repeated site-wide media excluded",
                 level=30, channel_id=channel_id, article_id=article_id,
                 repeated_count=len(recurring),
             )
-            bundle = build_publication_media_bundle(channel, article, excluded_urls=recurring)
+            bundle = build_publication_media_bundle(channel, article, excluded_urls=recurring, **({"prefer_provenance":False} if partial else {}))
         else:
-            bundle = build_publication_media_bundle(channel, article)
+            bundle = build_publication_media_bundle(channel, article, **({"prefer_provenance":False} if partial else {}))
         from ..media_provenance_2414 import filter_bundle
-        if bundle.source_kind!="telegram" and (bundle.count or bundle.video_links or bundle.video_link) and not filter_bundle(bundle,recurring).count and not (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"):
-            article,bundle,provenance_recovery=self._recover_missing_source_media(channel,article,source_url,recurring,force_provenance=True)
-            event("media","2414 legacy source provenance refresh",channel_id=channel_id,article_id=article_id,outcome=provenance_recovery)
-        if (self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids") and bundle.source_kind!="telegram" and filter_bundle(bundle,recurring).items!=bundle.items:
+        filtered=filter_bundle(bundle,recurring)
+        if partial and bundle.source_kind!="telegram" and filtered.items!=bundle.items:
             self.store.publication_backoff(article_id,blocked_by=BlockedBy.MEDIA,error_code="MEDIA_PROVENANCE_PARTIAL_DELIVERY",detail="Existing partial delivery requires exact media list",retry_seconds=None,count_attempt=False)
             return "MEDIA_PROVENANCE_PARTIAL_DELIVERY"
-        bundle=filter_bundle(bundle,recurring)
-        if channel.policy.normalized_media_policy() == "required" and not bundle.count:
+        needs_refresh=(channel.policy.normalized_media_policy()=="required" or bundle.count or bundle.video_links or bundle.video_link)
+        bundle=filtered
+        # A single source refresh per attempt; success means final proof survived.
+        from ..visual_story_2422 import gallery_incomplete
+        if not partial and bundle.source_kind!="telegram" and needs_refresh and (not bundle.count or gallery_incomplete(bundle)):
             article, bundle, recovery_outcome = self._recover_missing_source_media(channel, article, source_url, recurring,force_provenance=True)
             event("media", "source page media recovery", channel_id=channel_id,
                   article_id=article_id, outcome=recovery_outcome,
@@ -1234,6 +1273,7 @@ class Publisher:
             gallery_detected=bool(getattr(bundle,"gallery_detected",False)),
             gallery_items_found=int(getattr(bundle,"gallery_items_found",0) or 0),
             gallery_items_kept=int(getattr(bundle,"gallery_items_kept",0) or 0),
+            gallery_required_2422=bool(getattr(bundle,"gallery_required_2422",False)),
             video_embed_count=int(getattr(bundle,"video_embed_count",0) or 0),
             video_expected_2381=expected_video, selected_video_count_2381=sum(x.kind == "video" for x in bundle.items),
             web_media_source=str(getattr(bundle,"web_media_source","") or ""),
@@ -1251,6 +1291,8 @@ class Publisher:
             and (headline_video or intent24 is True or bundle.central_source_video or central_video_signal(str(article["title"] or ""), str(article["raw_text"] or ""))))
         if central_video_required_2387 and not any(x.kind == "video" for x in bundle.items):
             return self._central_video_backoff_2387(article, bundle, channel_id)
+        if not partial and not central_video_required_2387 and gallery_incomplete(bundle):
+            return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_INCOMPLETE_2422")
         if policy == "required" and not bundle.count:
             classification, retry_seconds, media_attempt = self._media_recovery_plan(article, bundle, video_expected=_video_expected(article))
             detail = f"Політика каналу вимагає валідне медіа; media_recovery={classification}; attempt={media_attempt}"
@@ -1323,6 +1365,11 @@ class Publisher:
                 self.store.publication_backoff(article_id, blocked_by=BlockedBy.AI,
                     error_code="READER_GATE_2359_UNAVAILABLE", detail=str(exc), retry_seconds=300, count_attempt=False)
                 return "READER_GATE_2359_UNAVAILABLE"
+            if reader_issues and role244=='science' and reader_reason.upper().startswith('NO_STORY:'):
+                reason2420='SCIENCE_NO_STORY_2420: '+reader_reason
+                self.store.reject_editorial_article(article_id,reason2420)
+                event('editorial','2420 CTRL READY topic rejected',channel_id=channel_id,article_id=article_id,reason=reason2420)
+                return reason2420
             if reader_issues and role244=='creative' and reader_reason.startswith('NO_STORY:'):
                 reason2415='CREATIVE_NO_STORY_2415: '+reader_reason
                 self.store.reject_editorial_article(article_id,reason2415)
@@ -1485,6 +1532,9 @@ class Publisher:
         if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
 
+        if not partial and not central_video_required_2387 and gallery_incomplete(bundle,prepared):
+            return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_DOWNLOAD_2422")
+
         # Preserve source-owned media also when preferred/optional downloads fail.
         if bundle.source_kind == "telegram" and bundle.count and (prepare_failures or not prepared):
             self.store.publication_backoff(
@@ -1624,6 +1674,8 @@ class Publisher:
 
         if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
+        if not partial and not central_video_required_2387 and gallery_incomplete(bundle,prepared):
+            return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_RECURRENT_2422")
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)
         media_ids = [str(x) for x in delivery.get("media_message_ids", []) if str(x).strip()] if delivery else []
@@ -1717,6 +1769,7 @@ class Publisher:
                     media_outcome="REJECTED" if exc.media_rejected else "ERROR", detail=str(exc)[:800],
                 )
                 if (exc.media_rejected and policy in {"preferred", "optional"} and not media_ids
+                        and not getattr(bundle,"gallery_required_2422",False)
                         and not (central_video_required_2387 and (not verified_videos or bool(getattr(exc, "outcome_unknown", False))))):
                     self._delivery_sending(article_id, mode="text_after_media_reject", expected_media_count=0)
                     try:

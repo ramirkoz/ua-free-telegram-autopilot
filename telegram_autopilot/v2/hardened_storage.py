@@ -15,7 +15,7 @@ class HardenedV2Store(V2Store):
     RC19 deliberately puts product contracts at the durable-data boundary:
     - fresh web media replaces the previous snapshot instead of accumulating URLs;
     - pending Telegram rows below media filter v3 are quarantined for a fresh read;
-    - editorial rows can never reach READY with more than one media attachment.
+    - ordinary editorial leads remain single; visual stories retain original source evidence.
     """
 
     def run_startup_maintenance(self) -> dict[str, int]:
@@ -101,6 +101,13 @@ class HardenedV2Store(V2Store):
             return False
         journal = self.delivery_journal(article_id)
         if str(journal.get("state") or "") in {"SENDING", "UNKNOWN", "ACKNOWLEDGED", "COMMITTED"} or (self.telegram_delivery_state(article_id) or {}).get("media_message_ids"):
+            return False
+        from ..visual_story_2422 import gallery_selection
+        from .media_pipeline import build_media_bundle
+        raw = build_media_bundle(row)
+        if raw.source_kind != 'telegram' and gallery_selection(row,raw):
+            # Keep original source evidence/layout intact. Exact proof and final
+            # filters still apply; older collapsed READY can re-fetch its page.
             return False
         selected = build_publication_media_bundle(channel, row)
         chosen = selected.items[0] if selected.items else None

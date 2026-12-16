@@ -556,7 +556,7 @@ def _layout_items(layout_json: str, fallback_urls: list[str]) -> tuple[PreparedM
                     0, kind, url, alt=str(featured_meta.get("alt") or "")[:500], featured=True,
                     context=("open_graph_hint" if str(featured_meta.get("provenance") or "") == "verified_og"
                         else "verified_article_hero" if str(featured_meta.get("provenance") or "") in {
-                            "jsonld_article_image", "page_hero", "verified_video_poster"
+                            "jsonld_article_image", "page_hero", "verified_video_poster", "exact_item_image_2419"
                         } else ""),
                 )
         if featured_video_raw:

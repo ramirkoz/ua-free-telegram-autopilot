@@ -49,6 +49,7 @@ class MediaBundle:
     video_fallback_items: tuple[MediaItem, ...] = ()
     provenance: tuple[tuple[str,str,str], ...] = ()
     central_source_video: bool = False
+    gallery_required_2422: bool = False
 
     @property
     def count(self) -> int:
@@ -187,6 +188,7 @@ def build_media_bundle(article: Mapping[str, Any] | Any, *, max_items: int = 24)
 def build_publication_media_bundle(
     channel: ChannelConfig, article: Mapping[str, Any] | Any, *,
     excluded_urls: set[str] | None = None,
+    prefer_provenance: bool = True,
 ) -> MediaBundle:
     """Build the validated publication media set.
 
@@ -203,6 +205,9 @@ def build_publication_media_bundle(
     video_link = ""
     gallery_detected = bool(raw.gallery_detected)
     gallery_items_found = int(raw.gallery_items_found or 0)
+    from ..visual_story_2422 import essential_gallery, gallery_selection, selected_gallery
+    gallery_required = bool(prefer_provenance and raw.source_kind != "telegram" and essential_gallery(article) and not raw.central_source_video)
+    gallery_mode = bool(prefer_provenance and raw.source_kind != "telegram" and gallery_selection(article,raw) and not raw.central_source_video)
     video_embed_count = int(raw.video_embed_count or 0)
     validation_error = ""
     drop_reasons: tuple[tuple[str, int], ...] = ()
@@ -217,9 +222,13 @@ def build_publication_media_bundle(
             str(_v(article, "article_layout_json", "{}") or "{}"),
             str(_v(article, "canonical_source_url", "") or _v(article, "source_url", "") or ""),
             str(_v(article, "title", "") or ""))
+        fallback = raw.encoded_items
+        if prefer_provenance and raw.source_kind != "telegram" and raw.provenance:
+            from .output_recovery_2419 import scope_media
+            scoped_layout, fallback = scope_media(scoped_layout, fallback, raw.provenance, source_url=str(_v(article,"canonical_source_url","") or _v(article,"source_url","")))
         prepared = prepare_article_media(
             scoped_layout,
-            raw.encoded_items,
+            fallback,
             title=str(_v(article, "title", "") or ""),
             # Relevance evidence must be source-owned. AI-written final text
             # cannot justify an unrelated source image by mentioning its subject.
@@ -270,11 +279,35 @@ def build_publication_media_bundle(
             drop_reasons = tuple(sorted(counts.items()))
 
         from ..source_media_2357 import choose_editorial_media
+        # Do not discard the last independently proven candidate just because
+        # an unproven image ranks higher. The final exact gate remains mandatory.
+        # Legacy/partial delivery can retain the original ranking for reconciliation.
+        proof_keys = {(k,u) for k,u,_ in raw.provenance}
+        if prefer_provenance and raw.source_kind != "telegram" and proof_keys:
+            from ..media_provenance_2414 import asset_key
+            proven = [x for x in candidates if x is not None and asset_key(x.kind,x.url) in proof_keys]
+            dropped = len(candidates)-len(proven)
+            if dropped:
+                counts = dict(drop_reasons)
+                counts["unproven_before_lead_2418"] = dropped
+                drop_reasons = tuple(sorted(counts.items()))
+            candidates = proven
         original_candidate_count = len(candidates)
         validated_images = [x for x in candidates if x.kind == "image"]
-        candidates = choose_editorial_media(candidates,
+        lead = choose_editorial_media(candidates,
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
+        if gallery_mode and (gallery_required or not any(x.kind == 'video' for x in lead)):
+            images = selected_gallery(candidates, proof_keys, essential=gallery_required)
+            gallery_items_found = max(gallery_items_found, len(images), sum(x.kind=="image" for x in raw.items) if gallery_required else 0)
+            if gallery_required or len(images)>=2:
+                candidates = images
+                gallery_detected = True
+            else:
+                candidates = lead
+        else:
+            candidates = lead
+            if any(x.kind=='video' for x in lead): gallery_required=False
         if any(x.kind == "video" for x in candidates) and validated_images:
             photo = choose_editorial_media(validated_images, str(_v(article, "title", "")), str(_v(article, "raw_text", "")))
             fallback_items = tuple(MediaItem(x.kind, x.url) for x in photo[:1])
@@ -282,6 +315,8 @@ def build_publication_media_bundle(
             counts = dict(drop_reasons)
             counts["single_lead_selection_2357"] = original_candidate_count - len(candidates)
             drop_reasons = tuple(sorted(counts.items()))
+        if gallery_required:
+            video_link = ""
         # Direct video and secondary embed need not depict the same thing.
         # Do not attach a secondary player as if it were the selected video.
         if any(x.kind == "video" for x in candidates):
@@ -294,9 +329,10 @@ def build_publication_media_bundle(
         # or a fabricated direct URL. Downloader validates bytes separately.
         from ..video_links import canonical_video_url
         player = getattr(prepared, 'primary_video', None)
-        if not any(x.kind=='video' for x in candidates) and player is not None and player.kind=='iframe':
+        if not gallery_required and not any(x.kind=='video' for x in candidates) and player is not None and player.kind=='iframe':
             player_url = canonical_video_url(player.url)
-            if player_url and player_url == canonical_video_url(video_link):
+            if (player_url and player_url == canonical_video_url(video_link)
+                    and (not prefer_provenance or not proof_keys or ("video",player_url) in proof_keys)):
                 candidates = [MediaItem('video',player_url)]
                 fallback_items = ()
         seen: set[str] = set()
@@ -340,6 +376,7 @@ def build_publication_media_bundle(
         drop_reasons=drop_reasons,
         video_fallback_items=fallback_items,
         provenance=raw.provenance,central_source_video=raw.central_source_video,
+        gallery_required_2422=gallery_required,
     )
 
 def media_asset_keys(values: Any) -> set[str]:

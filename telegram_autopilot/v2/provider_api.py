@@ -230,6 +230,32 @@ def _request_json(
     if headers:
         request_headers.update({str(k): str(v) for k, v in headers.items()})
 
+    # The native release-qualified Portable selects ordinary network access
+    # before sending any provider request; explicit legacy deployments still
+    # use the same adapter. Never replay an ambiguous paid completion.
+    from ..adaptive_transport import approved_local_proxy, eligible
+    from ..free_vpn_transport import release_enabled
+    if host == "openrouter.ai" and (release_enabled() or approved_local_proxy()) and eligible(url, 0):
+        from ..network import NetworkError, fetch_url
+        _pace_host(host)
+        try:
+            result = fetch_url(url, method=str(method or "POST").upper(),
+                               headers=request_headers, body=body,
+                               timeout=max(3, int(timeout_seconds)),
+                               max_bytes=4 * 1024 * 1024, max_redirects=0,
+                               allow_http_errors=True)
+        except NetworkError as exc:
+            error = ProviderAPIError("OpenRouter adaptive transport failed", kind="network")
+            error.request_sent = exc.request_sent
+            raise error from exc
+        status, response_headers, raw = result.status, result.headers, result.body
+        if status >= 400:
+            raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers)
+        try:
+            return status, response_headers, json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProviderAPIError("Provider returned invalid JSON envelope", kind="bad_response", status=status) from exc
+
     request = Request(url, data=body, headers=request_headers, method=str(method or "POST").upper())
     opener = build_opener(ProxyHandler(), HTTPSHandler(context=ssl.create_default_context()))
     last_error: ProviderAPIError | None = None

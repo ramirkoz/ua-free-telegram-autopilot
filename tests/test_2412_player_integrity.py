@@ -62,7 +62,7 @@ def test_unverified_player_never_downloaded_before_writer():
     from telegram_autopilot.v2.domain import ChannelMode
     article=dict(id=133992,title=SANDVIK,raw_text=SANDVIK,source_url="https://electrek.co/story")
     channel=SimpleNamespace(id=1,mode=ChannelMode.EDITORIAL,policy=SimpleNamespace(normalized_media_policy=lambda:"required"))
-    bundle=MediaBundle((MediaItem("video",BAD),),video_link=BAD)
+    bundle=MediaBundle((MediaItem("video",BAD),),video_link=BAD,provenance=(("video",BAD,"ARTICLE_PLAYER"),))
     with patch("telegram_autopilot.v2.media_pipeline.build_publication_media_bundle",return_value=bundle),patch("telegram_autopilot.v2.editorial_pipeline_24.central_video_intent",return_value=True),patch("telegram_autopilot.v2.publisher.Publisher") as pub,patch.object(gate,"_provider_title",return_value=(LUCID,"PASS")),patch.object(engine,"download_player") as dl:
         pub.return_value._recover_expected_video_2374.return_value=bundle
         with pytest.raises(MediaPreflightPending,match="MEDIA_ENGINE_SEMANTIC_UNVERIFIED"):

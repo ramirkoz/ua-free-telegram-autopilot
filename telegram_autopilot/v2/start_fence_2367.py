@@ -1,5 +1,6 @@
 """Retire unsent pre-start work before workers and collectors start."""
 from .freshness_fence_241 import _aware
+from datetime import datetime
 
 def retire_prestart_unattempted_2367(store, started_at: str) -> int:
     started = _aware(started_at)
@@ -17,12 +18,12 @@ def retire_prestart_unattempted_2367(store, started_at: str) -> int:
             AND NOT EXISTS(SELECT 1 FROM editorial_actions e WHERE e.article_id=articles.id AND e.action IN ('publish_attempt','publish_now'))
             AND COALESCE(article_layout_json,'') NOT LIKE '%telegram_delivery%'""").fetchall()
         for row in rows:
-            if int(row['channel_id']) == 2:
+            if int(row['channel_id']) in (1, 2):
                 from .freshness_fence_241 import strict_runtime_source_rejection_2367
-                cfg = con.execute('SELECT channel_mode,max_age_hours FROM channels WHERE id=2').fetchone()
+                cfg = con.execute('SELECT channel_mode,max_age_hours FROM channels WHERE id=?',(int(row['channel_id']),)).fetchone()
                 if cfg and cfg['channel_mode']=='editorial' and not strict_runtime_source_rejection_2367(
-                    row['source_published_at'],started_at,discovered_at=row['discovered_at'],now=started,
-                    rolling_window_hours=min(24,max(1,int(cfg['max_age_hours'] or 24))),allow_prestart=True):
+                    row['source_published_at'],started_at,discovered_at=row['discovered_at'],now=datetime.fromisoformat(started_at.replace("Z","+00:00")),
+                    rolling_window_hours=min(24,max(1,int(cfg['max_age_hours'] or 24))),allow_prestart=True,current_day_only=int(row['channel_id'])==1):
                     continue
             published = _aware(str(row['source_published_at'] or ''))
             if published is not None and published >= started:

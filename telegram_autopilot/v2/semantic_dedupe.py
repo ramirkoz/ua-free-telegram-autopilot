@@ -452,7 +452,9 @@ class SemanticDedupeEngine(DedupeEngine):
                 if not (acceptance(self.store,channel,candidate,candidate['final_text']) or carryover(self.store,channel,candidate,candidate['final_text'])):
                     continue
             if channel and str(channel.mode)=='monitoring':
-                from .regional_event_24 import same_recognition
+                from .regional_event_24 import same_recognition, same_sportcomplex_roof_repeat_2422
+                if same_sportcomplex_roof_repeat_2422(current,candidate):
+                    return DedupeResult("DUPLICATE",int(candidate["id"]),"REGIONAL_SPORTCOMPLEX_ROOF_REPEAT_2422")
                 if same_recognition(current,candidate):
                     return DedupeResult('DUPLICATE',int(candidate['id']),'REGIONAL_CIVIC_RECOGNITION_24')
             same, reason = semantic_same_event(current, candidate)

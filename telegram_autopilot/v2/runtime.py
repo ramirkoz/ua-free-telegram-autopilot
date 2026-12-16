@@ -200,6 +200,9 @@ class RuntimeEngine:
         retired = retire_prestart_unattempted_2367(self.store, self.started_at)
         from .creative_restart_2385 import recover_creative_2385
         recovered = recover_creative_2385(self.store, self.started_at)
+        from .output_recovery_2419 import recover_science
+        recovered_science = recover_science(self.store, self.started_at)
+        event("ingest", "2419 current-day science continuation", restored=recovered_science)
         from .retry_recovery_242 import recover
         recovered_retries = recover(self.store, previous_started_at, self.started_at)
         from ..media_provenance_2414 import retry_legacy_vision_once
@@ -475,7 +478,7 @@ class RuntimeEngine:
             reason = strict_runtime_source_rejection_2367(
                 str(row["source_published_at"] or ""), self.started_at,
                 checkpoint, discovered_at=str(row["discovered_at"] or ""),
-                rolling_window_hours=max_age, now=now, allow_prestart=channel_id == 2,
+                rolling_window_hours=max_age, now=now, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
             )
             if reason:
                 detail = ("SOURCE_FRESHNESS:" + reason)[:2000]
@@ -579,7 +582,7 @@ class RuntimeEngine:
                 str(article["source_published_at"] or ""), self.started_at,
                 self.restart_checkpoints_260.get(str(article["source_id"]), ""),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours, allow_prestart=channel_id == 2,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
             )
             if stale_reason == "SOURCE_PREDATES_RUNTIME_START" and channel_for_freshness is not None:
                 from .retry_recovery_242 import allowed
@@ -692,13 +695,21 @@ class RuntimeEngine:
         except MediaPreflightPending as exc:
             # This is not an AI/text failure.  Source media can reappear on a
             # later publisher page refresh; no costly writer has been called.
-            self.store.defer_job(job_id,blocked_by=BlockedBy.MEDIA,
-                                 error_code='MEDIA_PREWRITE',detail=str(exc),
-                                 retry_seconds=exc.retry_seconds,count_attempt=False)
+            if channel_id in (1,2):
+                from .output_recovery_2419 import prewrite_retry
+                retry = prewrite_retry(self.store,job,article_id,str(exc),exc.retry_seconds)
+                if retry is None:
+                    self._job_activity(state,'rejected')
+                    self._job_activity(state,'completed')
+                    event('media','2419 prewriter media attempts exhausted',channel_id=channel_id,article_id=article_id)
+                    return True
+            else:
+                retry=exc.retry_seconds
+                self.store.defer_job(job_id,blocked_by=BlockedBy.MEDIA, error_code='MEDIA_PREWRITE',detail=str(exc),retry_seconds=retry,count_attempt=False)
             self._job_activity(state,'deferred')
             event('worker','required editorial media deferred before paid AI',
                   channel_id=channel_id,article_id=article_id,job_id=job_id,
-                  retry_seconds=exc.retry_seconds,reason=str(exc)[:180])
+                  retry_seconds=retry,reason=str(exc)[:180])
             return True
         except GatewayExhausted as exc:
             # 2.3.42: a full local provider-capacity queue is not article QA.

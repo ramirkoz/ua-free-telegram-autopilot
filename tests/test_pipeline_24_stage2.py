@@ -37,6 +37,8 @@ def brief(source):
 def verdict(): return dict(verdict='publish',checks={k:True for k in p.CHECKS},reason_uk='Текст передає головний факт.',issues=[])
 
 def test_opt_in_path_receipts_and_no_repeat(tmp_path,monkeypatch):
+    # Keep the mocked AI receipt test independent of installed LanguageTool.
+    monkeypatch.setattr(p, 'inspect_spelling', lambda text: {'state':'UNAVAILABLE','words':[]})
     store,ch,a,text=case(tmp_path); assert p.enabled(ch)
     assert not p.enabled(replace(ch,pipeline_v3='off'))
     calls=[]
@@ -105,6 +107,8 @@ def test_publisher_holds_changed_ready_before_media(tmp_path,monkeypatch):
 
 
 def test_reviewer_replacement_retained_not_authorized(tmp_path,monkeypatch):
+    # Keep the mocked AI receipt test independent of installed LanguageTool.
+    monkeypatch.setattr(p, 'inspect_spelling', lambda text: {'state':'UNAVAILABLE','words':[]})
     store,ch,a,text=case(tmp_path)
     quote=text.split('.')[0]+'.'
     v=verdict();v['checks']['lead']=False

@@ -13,6 +13,8 @@ _RESTORED_FILM = re.compile(r"(?iu)\b(?:cartoon|animated short|film(?![ -]+(?:ca
 _FILM_246 = re.compile(r"(?iu)\b(?:accessibility film|advertising film|advertisement film|animated short|artist short|short film|short animation|ad film|рекламн\w*\s+фільм\w*|короткометраж\w*)\b")
 
 def central_video_signal(title: str, body: str = "") -> bool:
+    # Owner-observed demonstration, not a blanket ban on model-building photos.
+    if re.fullmatch(r"(?i)making a giant working r/c hovercraft",str(title or "").strip()): return True
     return bool(_CENTRAL.search(str(title or "")) or _FILM_246.search(str(title or "")) or _RESTORED_FILM.search(str(title or "")) or _BODY.search(str(body or "")[:6000]))
 
 def source_video_evidence(layout) -> bool:

@@ -7,6 +7,7 @@ on:
       - develop/**
       - hotfix/**
       - sync/**
+      - feat/adaptive-network-core-phase1
   pull_request:
     branches:
       - main

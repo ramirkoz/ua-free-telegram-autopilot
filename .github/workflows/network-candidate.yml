@@ -1,0 +1,579 @@
+name: Native Windows 2.4.24 free VPN candidate (no publication)
+
+on:
+  push:
+    branches: [feat/embedded-free-network]
+    paths:
+      - '.github/workflows/network-candidate.yml'
+      - 'VERSION.txt'
+      - 'PUBLIC_VERSION.txt'
+      - 'V2_VERSION.txt'
+      - 'requirements.txt'
+      - 'content_agent/**'
+      - 'telegram_autopilot/**'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Validate V2 release metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $version=(Get-Content VERSION.txt -Raw).Trim()
+          $public=(Get-Content PUBLIC_VERSION.txt -Raw).Trim()
+          $v2=(Get-Content V2_VERSION.txt -Raw).Trim()
+          if (-not $version) { throw 'VERSION.txt is empty' }
+          if ($version -ne $public -or $version -ne $v2) { throw "Version mismatch: $version / $public / $v2" }
+          $notes="RELEASE_NOTES_v$version.md"
+          if (-not (Test-Path $notes)) { throw "Missing $notes" }
+          "VERSION=$version" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "NOTES=$notes" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install source and test dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --upgrade pip
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check -r requirements-test.txt
+
+      - name: Compile and run regression suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m compileall -q telegram_autopilot tests app_v2.py
+          if ($LASTEXITCODE -ne 0) { throw 'compileall failed' }
+          python -u -m pytest -v --durations=10
+          if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
+          python -m pytest -q tests/test_v2_migration_windows.py tests/test_v2_credentials_migration.py
+          if ($LASTEXITCODE -ne 0) { throw 'migration regressions failed' }
+          python -c "import openai_codex; from telegram_autopilot import __version__; from telegram_autopilot.v2 import V2_VERSION; assert __version__ == V2_VERSION == '$env:VERSION'; print('SOURCE_CODEX_AND_VERSION_OK', getattr(openai_codex,'__version__','unknown'))"
+          if ($LASTEXITCODE -ne 0) { throw 'Codex/version source gate failed' }
+
+      - name: Verify owned VPN guardian on Windows
+        shell: pwsh
+        run: |
+          @'
+          import os, subprocess, sys, time, uuid
+          from telegram_autopilot import free_vpn
+          name = "UA_FREE_TEMP_" + uuid.uuid4().hex
+          child = f"""
+          import os
+          from telegram_autopilot import free_vpn
+          guardian=free_vpn._start_guardian({name!r},free_vpn._best_default_index())
+          free_vpn._ps("Add-VpnConnection -Name '{name}' -ServerAddress 'example.invalid' -TunnelType Sstp -EncryptionLevel Required -AuthenticationMethod MSChapv2 -SplitTunneling -Force | Out-Null")
+          print("PROFILE_CREATED",flush=True)
+          os._exit(0)
+          """
+          child = "\n".join(line.strip() for line in child.splitlines())
+          result=subprocess.run([sys.executable,"-c",child],capture_output=True,text=True,timeout=45)
+          assert result.returncode==0 and "PROFILE_CREATED" in result.stdout, result.stderr
+          for _ in range(15):
+              count=free_vpn._ps(f"@(Get-VpnConnection | Where-Object {{$_.Name -eq '{name}'}}).Count").strip()
+              if count=="0":
+                  print("NATIVE_GUARDIAN_PARENT_DEATH_OK")
+                  break
+              time.sleep(1)
+          else:
+              raise AssertionError("Owned profile remained after worker exit")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Native VPN guardian test failed" }
+
+      - name: Enforce clean active V2 contract
+        shell: pwsh
+        run: |
+          @'
+          import pathlib,re
+          bad=[]
+          for path in pathlib.Path('telegram_autopilot/v2').glob('*.py'):
+              text=path.read_text(encoding='utf-8')
+              for pattern in (r'install_rc',r'_PREV\[',r'from\s+\.\.rc\d',r'from\s+\.rc\d',r'import\s+telegram_autopilot\.rc\d'):
+                  if re.search(pattern,text): bad.append(f'{path}: {pattern}')
+          if bad: raise SystemExit('V2 RC contamination:\n'+'\n'.join(bad))
+          print('V2_CLEAN_ACTIVE_RUNTIME_OK')
+          '@ | Set-Content $env:RUNNER_TEMP\v2_clean.py -Encoding utf8
+          python $env:RUNNER_TEMP\v2_clean.py
+          if ($LASTEXITCODE -ne 0) { throw 'clean V2 gate failed' }
+
+      - name: Build compact signed V2 portable runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dist=Join-Path $PWD 'dist-v2'
+          Remove-Item $dist -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          $portableName="UA_FREE_Telegram_Autopilot_v$env:VERSION`_Windows_Portable"
+          $stage=Join-Path $dist $portableName
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          $pyHome=(python -c "import sys; print(sys.base_prefix)").Trim()
+          $pythonExe=Join-Path $pyHome 'python.exe'
+          $pythonwExe=Join-Path $pyHome 'pythonw.exe'
+
+          foreach($name in @('python.exe','pythonw.exe','python3.dll','python312.dll','vcruntime140.dll','vcruntime140_1.dll')) {
+            $src=Join-Path $pyHome $name
+            if(Test-Path $src){ Copy-Item $src (Join-Path $stage $name) -Force }
+          }
+          foreach($dir in @('DLLs','Lib','tcl')) {
+            $src=Join-Path $pyHome $dir
+            if(Test-Path $src){ Copy-Item $src (Join-Path $stage $dir) -Recurse -Force }
+          }
+
+          $sp=Join-Path $stage 'Lib\site-packages'
+          Remove-Item $sp -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $sp | Out-Null
+          foreach($junk in @('Lib\test','Lib\idlelib','Lib\ensurepip','Lib\tkinter\test','Lib\unittest\test')) {
+            Remove-Item (Join-Path $stage $junk) -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          # 2.3.50: Python on Windows ships without IANA timezone data. The
+          # portable --target environment is distinct from CI Python; install
+          # tzdata into the actual isolated runtime, not only requirements.txt.
+          python -m pip install --disable-pip-version-check --no-compile --target $sp 'cryptography>=42,<47' 'Telethon>=1.36,<2' 'Pillow>=11.3,<13' 'tzdata>=2025.2' 'beautifulsoup4==4.14.3' 'soupsieve==2.8.4' 'typing-extensions==4.16.0' 'urllib3==2.8.1' 'certifi==2026.11.20' pip
+          if ($LASTEXITCODE -ne 0) { throw 'portable runtime dependency install failed' }
+
+          Copy-Item telegram_autopilot -Destination $stage -Recurse -Force
+          Copy-Item app_v2.py,VERSION.txt,PUBLIC_VERSION.txt,V2_VERSION.txt -Destination $stage -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Tools\MediaEngine') | Out-Null
+          Copy-Item Tools/MediaEngine/Install.cmd,Tools/MediaEngine/Install_Browser.cmd -Destination (Join-Path $stage 'Tools\MediaEngine') -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Tools\EditorialEngine') | Out-Null
+          Copy-Item Tools/EditorialEngine/Install_LanguageTool.cmd -Destination (Join-Path $stage 'Tools\EditorialEngine') -Force
+          if (@(Get-ChildItem $stage -File -Filter '*.md').Count -ne 0) { throw 'Markdown documentation must stay in source, not Portable root' }
+          Get-ChildItem (Join-Path $stage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue | Remove-Item -Force
+          Get-ChildItem $stage -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $stage -File -Recurse -Filter '*.pyc' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $stage 'Data') -Recurse -Force -ErrorAction SilentlyContinue
+
+          Copy-Item $pythonExe (Join-Path $stage '_runtime_console.exe') -Force
+          Copy-Item $pythonwExe (Join-Path $stage 'UA_FREE_Telegram_Autopilot.exe') -Force
+          @('.', 'DLLs', 'Lib', 'Lib\site-packages', 'import site') | Set-Content (Join-Path $stage '_runtime_console._pth') -Encoding ascii
+          @('.', 'DLLs', 'Lib', 'Lib\site-packages', 'import site') | Set-Content (Join-Path $stage 'UA_FREE_Telegram_Autopilot._pth') -Encoding ascii
+
+          @'
+          import json
+          import os
+          import shutil
+          import subprocess
+          import sys
+          import threading
+          import time
+          import uuid
+          from pathlib import Path
+
+          def _codex_present():
+              try:
+                  from telegram_autopilot.codex_engine import inspect_codex
+                  return bool(inspect_codex().installed)
+              except Exception:
+                  return False
+
+          def _data_root():
+              raw = os.environ.get('UA_FREE_TELEGRAM_AUTOPILOT_DATA', '').strip()
+              if raw:
+                  return Path(raw)
+              return Path(__file__).resolve().parent / 'Data'
+
+          def _bootstrap_codex():
+              if _codex_present():
+                  return True, ''
+              root = Path(__file__).resolve().parent / 'Tools' / 'Codex'
+              versions = root / 'codex_versions'
+              versions.mkdir(parents=True, exist_ok=True)
+              unique = f"codex-0.156.1-{int(time.time())}-{uuid.uuid4().hex[:8]}"
+              staging = versions / ('.' + unique + '.tmp')
+              target = versions / unique
+              staging.mkdir(parents=True, exist_ok=False)
+              runtime = Path(__file__).resolve().parent / '_runtime_console.exe'
+              command = [str(runtime), '-I', '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--target', str(staging), 'openai-codex==0.156.1']
+              env = dict(os.environ)
+              env['PYTHONUTF8'] = '1'
+              env['UA_FREE_CODEX_BOOTSTRAP'] = '0'
+              try:
+                  done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', timeout=600, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                  if done.returncode != 0 or not (staging / 'openai_codex').exists():
+                      tail='\n'.join(done.stdout.splitlines()[-12:])
+                      raise RuntimeError(tail or f'pip exit {done.returncode}')
+                  staging.rename(target)
+                  pointer = root / 'codex_active.json'
+                  temp = root / 'codex_active.tmp'
+                  temp.write_text(json.dumps({'directory': target.relative_to(root).as_posix(), 'package': 'openai-codex==0.156.1', 'updated_at': int(time.time())}, ensure_ascii=False, indent=2), encoding='utf-8')
+                  os.replace(temp, pointer)
+                  return True, ''
+              except Exception as exc:
+                  shutil.rmtree(staging, ignore_errors=True)
+                  return False, str(exc)
+
+          def _first_run_setup():
+              if os.environ.get('UA_FREE_CODEX_BOOTSTRAP', '1') == '0' or _codex_present():
+                  return True
+              if os.environ.get('UA_FREE_CODEX_BOOTSTRAP_ONLY', '') == '1':
+                  ok, error = _bootstrap_codex()
+                  os._exit(0 if ok else 2)
+              try:
+                  import tkinter as tk
+                  from tkinter import messagebox, ttk
+                  root = tk.Tk()
+                  root.title('UA FREE Telegram Autopilot · AI runtime')
+                  root.geometry('520x175')
+                  root.resizable(False, False)
+                  ttk.Label(root, text='Перший запуск: встановлюю Codex AI runtime', font=('Segoe UI', 11, 'bold')).pack(pady=(22, 8))
+                  ttk.Label(root, text='Це одноразове завантаження. Основна програма залишається компактною.').pack(pady=(0, 12))
+                  bar = ttk.Progressbar(root, mode='indeterminate', length=430)
+                  bar.pack(pady=4)
+                  bar.start(10)
+                  result = {'done': False, 'ok': False, 'error': ''}
+                  def work():
+                      ok, error = _bootstrap_codex()
+                      result.update(done=True, ok=ok, error=error)
+                  threading.Thread(target=work, daemon=True, name='Codex-FirstRun-Bootstrap').start()
+                  def poll():
+                      if not result['done']:
+                          root.after(250, poll)
+                          return
+                      bar.stop()
+                      if not result['ok']:
+                          messagebox.showwarning('Codex не встановлено', 'Не вдалося завантажити AI runtime. Програма відкриється без Codex; повторіть запуск при стабільному інтернеті.\n\n' + result['error'][-1200:], parent=root)
+                      root.destroy()
+                  root.after(250, poll)
+                  root.mainloop()
+                  return bool(result['ok'])
+              except Exception:
+                  return False
+
+          if os.path.basename(sys.executable).casefold() == 'ua_free_telegram_autopilot.exe':
+              # Optional Codex provisioning must NEVER gate UI/import/runtime.
+              # Explicit bootstrap-only mode remains available to release QA;
+              # operator may configure Codex later without delaying startup.
+              if os.environ.get('UA_FREE_CODEX_BOOTSTRAP_ONLY', '') == '1':
+                  _first_run_setup()
+                  os._exit(0)
+              from telegram_autopilot.v2.main import main
+              os._exit(int(main() or 0))
+          '@ | Set-Content (Join-Path $stage 'sitecustomize.py') -Encoding utf8
+
+          @"
+          UA FREE Telegram Autopilot V2 $env:VERSION
+          Розпакуйте у нову папку та запустіть UA_FREE_Telegram_Autopilot.exe.
+          V2 database: Data\telegram_autopilot_v2.sqlite3
+          Логи: Data\logs\v2
+          Codex 0.156.1 НЕ роздуває базовий portable: при першому запуску він автоматично встановлюється окремо у Tools\Codex.
+          Для першого встановлення Codex потрібен інтернет; системний Python не потрібен.
+          Для відео один раз запустіть Tools\MediaEngine\Install.cmd (інтернет, 1 ГБ вільного місця); зберігайте Tools і Data під час оновлення.
+          "@ | Set-Content (Join-Path $stage 'README_V2.txt') -Encoding utf8
+          New-Item -ItemType File -Force -Path (Join-Path $stage 'portable.flag') | Out-Null
+
+          $rc=@(Get-ChildItem (Join-Path $stage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue)
+          if ($rc.Count -ne 0) { throw "RC modules remain in portable: $($rc.Name -join ', ')" }
+          if(Test-Path (Join-Path $sp 'openai_codex')) { throw 'Codex was accidentally bundled into the compact portable' }
+
+          $total=(Get-ChildItem $stage -File -Recurse | Measure-Object Length -Sum).Sum
+          Write-Host "PORTABLE_EXTRACTED_BYTES=$total"
+          if ($total -gt 188743680) { throw "Extracted portable is bloated: $total bytes exceeds 180 MiB guard" }
+          Get-ChildItem $stage -Directory | ForEach-Object {
+            $sum=(Get-ChildItem $_.FullName -File -Recurse -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+            Write-Host ("PORTABLE_DIR {0} {1}" -f $_.Name,$sum)
+          }
+          "PORTABLE_STAGE=$stage" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "PORTABLE_NAME=$portableName" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Validate compact base runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Push-Location $env:PORTABLE_STAGE
+          try {
+            & .\_runtime_console.exe -I -c "import importlib.util, urllib3; from telegram_autopilot.https_gateway import fetch_via_gateway; assert urllib3.__version__ == '2.8.1'; from telegram_autopilot import __version__; from telegram_autopilot.v2 import V2_VERSION; from telegram_autopilot.codex_engine import inspect_codex; from telegram_autopilot.v2.storage import V2Store; from telegram_autopilot.v2.runtime import RuntimeEngine; from telegram_autopilot.v2.ui import MainWindow; assert __version__ == V2_VERSION == '$env:VERSION'; assert importlib.util.find_spec('openai_codex') is None; s=inspect_codex(); assert not s.installed; print('V2_COMPACT_BASE_RUNTIME_OK')"
+            if ($LASTEXITCODE -ne 0) { throw 'Compact base runtime gate failed' }
+          } finally { Pop-Location }
+
+      - name: Validate IANA Kyiv timezone in isolated portable runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Push-Location $env:PORTABLE_STAGE
+          try {
+            # Must execute with the frozen launcher's own ._pth, not CI's Python.
+            # The previous release passed CI with tzdata but omitted it from
+            # portable Lib/site-packages, starving two live news channels.
+            & .\_runtime_console.exe -I -c "from datetime import datetime, timezone; from zoneinfo import ZoneInfo; import tzdata; from telegram_autopilot.v2.editorial_admission_2349 import expired_service_reason_2349, commercial_catalog_reason_2349; z=ZoneInfo('Europe/Kyiv'); assert datetime(2026,11,23,tzinfo=timezone.utc).astimezone(z).utcoffset().total_seconds()==7200; assert datetime(2026,7,23,tzinfo=timezone.utc).astimezone(z).utcoffset().total_seconds()==10800; assert not commercial_catalog_reason_2349({'title': 'Original art installation'}); print('V2_PORTABLE_KYIV_ZONEINFO_AND_EDITORIAL_PASS')"
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged Kyiv zoneinfo/editorial smoke failed' }
+          } finally { Pop-Location }
+          
+      - name: Qualify exact Portable under real non-administrator account
+        shell: pwsh
+        env:
+          # Only this ephemeral CI VM uses a disposable local non-admin account.
+          CI_VPN_TEST: '1'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root=$env:PORTABLE_STAGE
+          New-Item -ItemType File -Path (Join-Path $root 'FREE_VPN_QUALIFIED') | Out-Null
+          $name = "uavpn" + [Guid]::NewGuid().ToString("N").Substring(0,10)
+          $secret = [Guid]::NewGuid().ToString("N") + "aA!9"
+          $secure = ConvertTo-SecureString $secret -AsPlainText -Force
+          $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $secure)
+          $work = Join-Path $env:PUBLIC ("vpn-admission-" + [Guid]::NewGuid().ToString("N"))
+          $copy = Join-Path $work 'Portable'
+          $user = New-LocalUser -Name $name -Password $secure -AccountNeverExpires
+          try {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path $work | Out-Null
+            Copy-Item -LiteralPath $root -Destination $copy -Recurse
+            # Grant only the disposable named user access to this test copy.
+            & icacls $work /grant ("*" + $user.SID.Value + ":(OI)(CI)M") /T /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Fixture directory ACL setup failed" }
+            $script = Join-Path $work 'admission.py'
+            @'
+          import ctypes, certifi, ssl
+          assert not ctypes.windll.shell32.IsUserAnAdmin()
+          assert certifi.__version__=='2026.11.20'
+          print('AP_NON_ADMIN_TOKEN',flush=True)
+          from telegram_autopilot import free_vpn
+          from telegram_autopilot.network import adaptive_network_status, invalidate_adaptive_network
+          from telegram_autopilot.free_vpn_transport import release_enabled
+          from telegram_autopilot.v2.provider_api import _request_json
+          import uuid
+          before=free_vpn._best_default_index()
+          assert release_enabled(), "Native VPN not enabled in exact Portable"
+          sentinel="UA_FREE_FOREIGN_"+uuid.uuid4().hex
+          free_vpn._ps(f"Add-VpnConnection -Name '{sentinel}' -ServerAddress 'example.invalid' -TunnelType Sstp -EncryptionLevel Required -AuthenticationMethod MSChapv2 -SplitTunneling -Force | Out-Null")
+          try:
+              try:
+                  status, headers, result = _request_json("https://openrouter.ai/api/v1/models", method="GET", timeout_seconds=45, single_request=True)
+                  state=adaptive_network_status()["native_free_vpn"]["state"]
+                  print("PACKAGED_V2_NATIVE_ROUTE",state,"HTTP",status,adaptive_network_status()["native_free_vpn"],flush=True)
+                  assert state=="VPN_READY", "Direct fallback was used, not VPN"
+                  assert status==200 and isinstance(result.get("data"),list) and result["data"]
+                  assert free_vpn._best_default_index()==before
+              finally:
+                  invalidate_adaptive_network()
+              assert free_vpn._best_default_index()==before
+              assert free_vpn._ps("@(Get-VpnConnection | Where-Object {$_.Name -like 'UA_FREE_TEMP_*'}).Count").strip()=="0"
+              assert free_vpn._ps(f"@(Get-VpnConnection | Where-Object {{$_.Name -eq '{sentinel}'}}).Count").strip()=="1", "External profile ownership violated"
+              print("PACKAGED_V2_NATIVE_OPENROUTER_PUBLIC_OK")
+              print("PACKAGED_NATIVE_FOREIGN_PROFILE_PRESERVED")
+          finally:
+              free_vpn._ps(f"Remove-VpnConnection -Name '{sentinel}' -Force | Out-Null")
+          '@ | Set-Content -Path $script -Encoding utf8
+            $stdout = Join-Path $work 'stdout.txt'
+            $stderr = Join-Path $work 'stderr.txt'
+            $console = Join-Path $copy '_runtime_console.exe'
+            # No runas/UAC. Create the process using the explicit low-privilege identity.
+            $process = Start-Process -FilePath $console -ArgumentList @('-I', ('"' + $script + '"')) -WorkingDirectory $copy -Credential $credential -LoadUserProfile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+            if (-not $process.WaitForExit(360000)) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw "Non-admin native qualification timed out"
+            }
+            Get-Content $stdout
+            Get-Content $stderr
+            if ($process.ExitCode -ne 0 -or -not (Select-String -Path $stdout -Pattern 'PACKAGED_V2_NATIVE_OPENROUTER_PUBLIC_OK' -Quiet)) {
+              throw "Standard user native route qualification failed"
+            }
+          } finally {
+            Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Validate real first-run Codex bootstrap
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=$env:PORTABLE_STAGE
+          $target=Join-Path $env:RUNNER_TEMP 'v2-codex-bootstrap-data'
+          Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+          $env:UA_FREE_TELEGRAM_AUTOPILOT_DATA=$target
+          $env:UA_FREE_CODEX_BOOTSTRAP_ONLY='1'
+          $launcher=Join-Path $stage 'UA_FREE_Telegram_Autopilot.exe'
+          $p=Start-Process -FilePath $launcher -WorkingDirectory $stage -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Codex first-run bootstrap failed: $($p.ExitCode)" }
+          Remove-Item Env:UA_FREE_CODEX_BOOTSTRAP_ONLY -ErrorAction SilentlyContinue
+          Push-Location $stage
+          try {
+            & .\_runtime_console.exe -I -c "from telegram_autopilot.codex_engine import inspect_codex; s=inspect_codex(); assert s.installed, s; assert s.version == '0.156.1', s; print('V2_CODEX_FIRST_RUN_BOOTSTRAP_PASS', s.version)"
+            if ($LASTEXITCODE -ne 0) { throw 'Installed Codex bootstrap validation failed' }
+          } finally {
+            Pop-Location
+            Remove-Item Env:UA_FREE_TELEGRAM_AUTOPILOT_DATA -ErrorAction SilentlyContinue
+            Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $stage 'Tools\Codex') -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Native Windows credential-pair migration smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=$env:PORTABLE_STAGE
+          $legacy=Join-Path $env:RUNNER_TEMP 'v2-legacy-credentials-Data'
+          $target=Join-Path $env:RUNNER_TEMP 'v2-credentials-target'
+          Remove-Item $legacy,$target -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $legacy,$target | Out-Null
+          Set-Content (Join-Path $legacy 'secrets.key') 'legacy-key-native-windows' -NoNewline -Encoding ascii
+          Set-Content (Join-Path $legacy 'secrets.secure') 'legacy-secure-native-windows' -NoNewline -Encoding ascii
+          $env:LEGACY_DATA_SMOKE=$legacy
+          $env:UA_FREE_TELEGRAM_AUTOPILOT_DATA=$target
+          Push-Location $stage
+          try {
+            & .\_runtime_console.exe -I -c "import os,sqlite3,pathlib; p=pathlib.Path(os.environ['LEGACY_DATA_SMOKE']); sqlite3.connect(p/'telegram_autopilot.sqlite3').close(); from telegram_autopilot.v2.legacy_credentials import import_legacy_secrets; ok,msg=import_legacy_secrets(p); t=pathlib.Path(os.environ['UA_FREE_TELEGRAM_AUTOPILOT_DATA']); assert ok,msg; assert (t/'secrets.key').read_bytes()==b'legacy-key-native-windows'; assert (t/'secrets.secure').read_bytes()==b'legacy-secure-native-windows'; assert not list(t.glob('*.migration.tmp')); print('V2_NATIVE_CREDENTIAL_PAIR_PASS')"
+            if ($LASTEXITCODE -ne 0) { throw 'credential migration smoke failed' }
+          } finally {
+            Pop-Location
+            Remove-Item Env:LEGACY_DATA_SMOKE -ErrorAction SilentlyContinue
+            Remove-Item Env:UA_FREE_TELEGRAM_AUTOPILOT_DATA -ErrorAction SilentlyContinue
+          }
+
+      - name: Validate signed launcher and native Windows GUI startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=$env:PORTABLE_STAGE
+          $launcher=Join-Path $stage 'UA_FREE_Telegram_Autopilot.exe'
+          $sig=Get-AuthenticodeSignature $launcher
+          if ($sig.Status -ne 'Valid') { throw "Launcher signature invalid: $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notmatch 'Python Software Foundation') { throw "Unexpected signer: $($sig.SignerCertificate.Subject)" }
+          $smoke=Join-Path $env:RUNNER_TEMP 'autopilot-v2-gui-smoke'
+          Remove-Item $smoke -Recurse -Force -ErrorAction SilentlyContinue
+          $env:UA_FREE_TELEGRAM_AUTOPILOT_DATA=$smoke
+          $env:UA_FREE_CODEX_BOOTSTRAP='0'
+          $env:UA_FREE_AUTOPILOT_SKIP_FIRST_RUN_IMPORT='1'
+          $p=Start-Process -FilePath $launcher -WorkingDirectory $stage -PassThru
+          Start-Sleep -Seconds 8
+          $p.Refresh()
+          if ($p.HasExited) { throw "Packaged V2 EXE exited: $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $smoke 'telegram_autopilot_v2.sqlite3'))) { throw 'V2 DB not initialized' }
+          & taskkill.exe /PID $p.Id /T /F | Out-Null
+          Remove-Item Env:UA_FREE_CODEX_BOOTSTRAP -ErrorAction SilentlyContinue
+          Remove-Item Env:UA_FREE_AUTOPILOT_SKIP_FIRST_RUN_IMPORT -ErrorAction SilentlyContinue
+          Remove-Item Env:UA_FREE_TELEGRAM_AUTOPILOT_DATA -ErrorAction SilentlyContinue
+          Write-Host 'V2_NATIVE_GUI_SMOKE_PASS'
+
+      - name: Microsoft Defender scan extracted portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $scanner=Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $scanner) { throw 'Defender scanner unavailable' }
+          # A hosted Windows runner may already be installing Defender signatures:
+          # MpCmdRun returns exit code 2 (0x80070652) without scanning anything.
+          # Retry only this transient update collision; never waive the update
+          # or the actual Defender scan and never publish on a failed scan.
+          $signatureUpdated=$false
+          for ($attempt=1; $attempt -le 4; $attempt++) {
+            & $scanner.FullName -SignatureUpdate
+            $updateCode=$LASTEXITCODE
+            if ($updateCode -eq 0) { $signatureUpdated=$true; break }
+            if ($updateCode -ne 2 -or $attempt -ge 4) {
+              throw "Defender update failed after $attempt attempt(s): $updateCode"
+            }
+            Write-Warning "Windows Defender signature update busy (exit 2); retry $attempt/4"
+            Start-Sleep -Seconds (10*$attempt)
+          }
+          if (-not $signatureUpdated) { throw 'Defender signatures not updated' }
+          & $scanner.FullName -Scan -ScanType 3 -File $env:PORTABLE_STAGE -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw "Defender runtime scan failed: $LASTEXITCODE" }
+
+      - name: Build portable, clean source and checksums
+        id: assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dist=Join-Path $PWD 'dist-v2'
+          $stage=$env:PORTABLE_STAGE
+          $portableZip=Join-Path $dist "$env:PORTABLE_NAME.zip"
+          if ((Split-Path -Parent $stage) -ne $dist -or (Split-Path -Leaf $stage) -ne $env:PORTABLE_NAME -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Unexpected CI stage' }
+          foreach ($relative in @('Data','Tools\Codex')) {
+            $item=Join-Path $stage $relative
+            if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
+          }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
+          $portableBytes=(Get-Item $portableZip).Length
+          Write-Host "PORTABLE_ZIP_BYTES=$portableBytes"
+          if ($portableBytes -gt 83886080) { throw "Portable ZIP is bloated: $portableBytes bytes exceeds 80 MiB guard" }
+
+          @'
+          import sys, zipfile
+          from pathlib import Path, PurePosixPath
+          archive=Path(sys.argv[1])
+          version=sys.argv[2]
+          with zipfile.ZipFile(archive) as z:
+              names=z.namelist()
+              assert z.testzip() is None, "CRC failure"
+              assert len(names)==len(set(names)), "Duplicate paths"
+              assert all("\\" not in n and not n.startswith("/") and ".." not in PurePosixPath(n).parts for n in names), "Unsafe ZIP paths"
+              assert z.read("VERSION.txt").decode().strip()==version
+              assert z.read("PUBLIC_VERSION.txt").decode().strip()==version
+              assert z.read("V2_VERSION.txt").decode().strip()==version
+              assert "FREE_VPN_QUALIFIED" in names
+              assert "telegram_autopilot/free_vpn.py" in names and "telegram_autopilot/free_vpn_transport.py" in names
+              assert not any(n.startswith("Data/") or n.startswith("Tools/Codex/") or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env")) for n in names), [n for n in names if n.startswith(("Data/","Tools/Codex/")) or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env"))][:10]
+              assert any(n.endswith("/certifi/cacert.pem") for n in names)
+          print("V2_NATIVE_RELEASE_ZIP_OK")
+          '@ | Set-Content (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') -Encoding utf8
+          python (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') $portableZip $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'V2 Portable ZIP validation failed' }
+
+          $sourceName="UA_FREE_Telegram_Autopilot_v$env:VERSION`_Source"
+          $sourceStage=Join-Path $dist $sourceName
+          New-Item -ItemType Directory -Force -Path $sourceStage | Out-Null
+          Copy-Item telegram_autopilot -Destination $sourceStage -Recurse -Force
+          Get-ChildItem (Join-Path $sourceStage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue | Remove-Item -Force
+          foreach($item in @('.github','tests','app_v2.py','pyproject.toml','requirements.txt','requirements-test.txt','README.md','README_V2.txt','Tools','VERSION.txt','PUBLIC_VERSION.txt','V2_VERSION.txt',$env:NOTES)) {
+            if(Test-Path $item){ Copy-Item $item -Destination $sourceStage -Recurse -Force }
+          }
+          Get-ChildItem $sourceStage -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $sourceStage -File -Recurse -Filter '*.pyc' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $sourceStage '.verify') -Recurse -Force -ErrorAction SilentlyContinue
+          $sourceZip=Join-Path $dist "$sourceName.zip"
+          Compress-Archive -Path (Join-Path $sourceStage '*') -DestinationPath $sourceZip -CompressionLevel Optimal -Force
+
+          $shaFile=Join-Path $dist "UA_FREE_Telegram_Autopilot_v$env:VERSION`_SHA256SUMS.txt"
+          $portableHash=(Get-FileHash $portableZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sourceHash=(Get-FileHash $sourceZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("$portableHash  $([IO.Path]::GetFileName($portableZip))","$sourceHash  $([IO.Path]::GetFileName($sourceZip))") | Set-Content $shaFile -Encoding ascii
+
+          $scanner=Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          & $scanner.FullName -Scan -ScanType 3 -File $portableZip -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw "Defender ZIP scan failed: $LASTEXITCODE" }
+
+          "portable_zip=$portableZip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "source_zip=$sourceZip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sha_file=$shaFile" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Archive exact portable and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: UA_FREE_Telegram_Autopilot_v${{ env.VERSION }}_NATIVE_FREE_VPN_PORTABLE
+          path: |
+            ${{ steps.assets.outputs.portable_zip }}
+            ${{ steps.assets.outputs.sha_file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - name: Archive exact source candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: UA_FREE_Telegram_Autopilot_v${{ env.VERSION }}_NATIVE_FREE_VPN_SOURCE
+          path: |
+            ${{ steps.assets.outputs.source_zip }}
+            ${{ steps.assets.outputs.sha_file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

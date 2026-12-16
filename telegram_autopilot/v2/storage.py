@@ -441,6 +441,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_recent ON audit_events(created_at DESC,id D
 """
 
 
+class _ScopedTransaction(sqlite3.Connection):
+    """Commit/rollback as usual, then release the SQLite file handle."""
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 class V2Store:
     def __init__(self, path: str | Path):
         self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True); self._init_lock = threading.Lock(); self.initialize()
@@ -453,7 +462,15 @@ class V2Store:
         finally: con.close()
 
     def transaction(self) -> sqlite3.Connection:
-        con=sqlite3.connect(self.path,timeout=30); con.row_factory=sqlite3.Row; con.execute("PRAGMA foreign_keys=ON"); con.execute("PRAGMA busy_timeout=30000"); return con
+        con = sqlite3.connect(self.path, timeout=30, factory=_ScopedTransaction)
+        try:
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA foreign_keys=ON")
+            con.execute("PRAGMA busy_timeout=30000")
+            return con
+        except BaseException:
+            con.close()
+            raise
 
     def initialize(self) -> None:
         with self._init_lock:
@@ -2811,6 +2828,10 @@ class V2Store:
                 if isinstance(layout, dict):
                     entries.append(str(layout.get("featured") or ""))
                     entries.append(str(layout.get("featured_video") or ""))
+                    for receipt in (layout.get("media_provenance_2414") or [])[:3]:
+                        if isinstance(receipt,dict):
+                            for asset in (receipt.get("assets") or [])[:96]:
+                                if isinstance(asset,list) and len(asset)==3 and asset[0]=="image": entries.append(str(asset[1]))
                     for block in layout.get("blocks", []):
                         if isinstance(block, dict) and block.get("type") == "media":
                             kind = str(block.get("kind") or "image")

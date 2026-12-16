@@ -72,13 +72,15 @@ def test_rank_batch_is_bounded_and_never_a_reject():
 def test_repair_with_exact_evidence_is_confirmed_once(tmp_path,monkeypatch):
     store,ch,a,text=case(tmp_path);quote=text.split('.')[0]+'.';v=verdict();v['checks']['lead']=False
     v.update(verdict='fix',reason_uk='Уточнити лід.',issues=[dict(type='lost_lead',quote=quote,replacement='Вийшов офіційний трейлер «Соніка 4».',evidence=brief(p._source(a))['lead_evidence'])])
+    # Deterministic dictionary fixture: the review must adjudicate the exact candidate.
+    monkeypatch.setattr(p,'inspect_spelling',lambda _text: {'state':'CHECKED','words':['Соніка']})
     calls=[]
     revised='Вийшов офіційний трейлер «Соніка 4».'+text[len(quote):]
     def run(prompt,**kw):
         purpose=kw['purpose'];calls.append(purpose)
         if purpose=='final_editor':
             assert 'replacement' not in prompt.split('diagnostics',1)[-1].casefold()
-        raw={'editorial_selector':json.dumps(brief(p._source(a))),'writer':text,'final_editor':revised,'reader_gate':json.dumps(v if calls.count('reader_gate')==1 else verdict())}[purpose]
+        raw={'editorial_selector':json.dumps(brief(p._source(a))),'writer':text,'final_editor':revised,'reader_gate':json.dumps(v if calls.count('reader_gate')==1 else dict(verdict(),spelling_ok=['Соніка']))}[purpose]
         if kw.get('validator'):kw['validator'](raw)
         return AIResult(raw,'openrouter','openai/gpt-6-luna' if purpose in ('writer','final_editor') else 'mistralai/mistral-nemo','fixture')
     g=Mock();g.run.side_effect=run;engine=EditorialEngine(store,g)
@@ -89,15 +91,18 @@ def test_repair_with_exact_evidence_is_confirmed_once(tmp_path,monkeypatch):
     assert calls==['editorial_selector','writer','reader_gate','final_editor','reader_gate']
 
 @pytest.mark.parametrize('aid', [131996,132279])
-def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid):
+def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid,monkeypatch):
     store,ch,a=regional(tmp_path,aid);source=p._source(a)
     q=('У Запоріжжі відкриють виставку, присвячену творчості композитора Платона Майбороди' if aid==131996 else 'У 2024 році залишила роботу на заводі, а власну справу зробила основним заняттям.')
     assert q in source
+    # Fixed in-process diagnostic and explicit approval; no dependence on installed LanguageTool.
+    word=F[aid]['final_text'].split()[0].strip('«».,:;!?')
+    monkeypatch.setattr(p,'inspect_spelling',lambda _text: {'state':'CHECKED','words':[word]})
     text=F[aid]['final_text'];b=dict(decision='publish',reason_uk='Підтверджена місцева подія або історія.',reject_code='',lead_fact_uk=text.split('.')[0],lead_evidence=q,supporting_facts=[],must_keep=[],event_signature=dict(actor='Коледж' if aid==131996 else 'Софія Алініченко',action='подія',object='виставка' if aid==131996 else 'власна справа',place='Запоріжжя',date=''),uncertainty_uk='',media_intent='image_ok',event_type='local_news',settled=True)
     calls=[]
     def run(prompt,**kw):
         purpose=kw['purpose'];calls.append(purpose)
-        raw={'monitoring_selector':json.dumps(b),'writer':text,'reader_gate':json.dumps(verdict())}[purpose]
+        raw={'monitoring_selector':json.dumps(b),'writer':text,'reader_gate':json.dumps(dict(verdict(),spelling_ok=[word]))}[purpose]
         if kw.get('validator'):kw['validator'](raw)
         return AIResult(raw,'openrouter','openai/gpt-6-luna' if purpose in ('writer','final_editor') else 'mistralai/mistral-nemo','fixture')
     g=Mock();g.run.side_effect=run
