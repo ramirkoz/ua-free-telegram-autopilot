@@ -543,9 +543,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path $sourceStage | Out-Null
           Copy-Item telegram_autopilot -Destination $sourceStage -Recurse -Force
           Get-ChildItem (Join-Path $sourceStage 'telegram_autopilot') -File -Filter 'rc*.py' -ErrorAction SilentlyContinue | Remove-Item -Force
-          foreach($item in @('.github','tests','app_v2.py','pyproject.toml','requirements.txt','requirements-test.txt','README.md','README_V2.txt','Tools','VERSION.txt','PUBLIC_VERSION.txt','V2_VERSION.txt',$env:NOTES)) {
+          foreach($item in @('.github','tests','app_v2.py','pyproject.toml','requirements.txt','requirements-test.txt','README.md','README_V2.txt','VERSION.txt','PUBLIC_VERSION.txt','V2_VERSION.txt',$env:NOTES)) {
             if(Test-Path $item){ Copy-Item $item -Destination $sourceStage -Recurse -Force }
           }
+          # Windows tests can install LanguageTool in the working tree. Export only tracked tools.
+          $toolsArchive=Join-Path $env:RUNNER_TEMP 'autopilot-tracked-tools.zip'
+          git archive --format=zip --output=$toolsArchive HEAD -- Tools
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot export tracked Tools' }
+          Expand-Archive -LiteralPath $toolsArchive -DestinationPath $sourceStage -Force
+          $expectedTools=@(git ls-files -- Tools)
+          if ($LASTEXITCODE -ne 0 -or $expectedTools.Count -eq 0) { throw 'Cannot list tracked Tools' }
+          $actualTools=@(Get-ChildItem -LiteralPath (Join-Path $sourceStage 'Tools') -File -Recurse -Force | ForEach-Object {
+            [IO.Path]::GetRelativePath($sourceStage, $_.FullName).Replace('\','/')
+          })
+          if (Compare-Object $expectedTools $actualTools -CaseSensitive) { throw 'Source Tools differ from Git' }
           Get-ChildItem $sourceStage -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           Get-ChildItem $sourceStage -File -Recurse -Filter '*.pyc' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
           Remove-Item (Join-Path $sourceStage '.verify') -Recurse -Force -ErrorAction SilentlyContinue
