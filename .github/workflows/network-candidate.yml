@@ -61,7 +61,7 @@ jobs:
           $ErrorActionPreference='Stop'
           python -m compileall -q telegram_autopilot tests app_v2.py
           if ($LASTEXITCODE -ne 0) { throw 'compileall failed' }
-          python -m pytest -q
+          python -u -c "import faulthandler, pytest, sys; faulthandler.dump_traceback_later(180,exit=True); sys.exit(pytest.main(['-vv','--capture=no']))"
           if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
           python -m pytest -q tests/test_v2_migration_windows.py tests/test_v2_credentials_migration.py
           if ($LASTEXITCODE -ne 0) { throw 'migration regressions failed' }
