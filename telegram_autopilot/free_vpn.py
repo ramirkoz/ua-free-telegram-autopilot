@@ -2,14 +2,16 @@
 
 Uses the operating system's SSTP client, not an installed third-party VPN app.
 Only the official volunteer relay directory is consumed. The temporary per-user
-connection is split-tunnel, with a high-metric route; only sockets explicitly
-bound to its interface are used by this module. Do not use it to retry a
+connection is split-tunnel. Only the public IPv4 addresses of the fixed
+neutral test and API hosts are added to its own per-user profile. No global
+default route, administrator privileges or post-dial route mutation. The
+app binds its TLS sockets to the matching VPN interface. The temporary host
+routes are system-visible while connected and removed with the profile. Do not use it to retry a
 rejected provider request or circumvent a provider's model restrictions.
 """
 from __future__ import annotations
 
 import atexit
-import base64
 import csv
 import http.client
 import ipaddress
@@ -18,9 +20,12 @@ import os
 import re
 import socket
 import ssl
+
+import certifi
 import struct
 import subprocess
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from io import StringIO
@@ -39,8 +44,17 @@ class FreeVPNError(RuntimeError):
     pass
 
 
+class RelayAdmissionError(FreeVPNError):
+    def __init__(self, failures):
+        self.failures = tuple(failures)
+        super().__init__("No free relay qualified: " + "; ".join(self.failures))
+
+
 class NativePermissionError(FreeVPNError):
-    pass
+    """Elevation or owned-route admission failed; never assume cancellation."""
+    def __init__(self, message, *, reason="UAC_ROUTE_FAILED"):
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -157,6 +171,98 @@ def discover(*, timeout=12.0) -> list[Relay]:
 class Interface:
     index: int
     source: str
+    targets: tuple = ()
+
+
+# Route only known public service destinations. DNS names and TLS SNI are not
+# changed; pin the exact resolved IP family set for this short-lived profile.
+NEUTRAL_PROBES = (("https://example.com/", 200),
+                  ("https://www.google.com/generate_204", 204))
+TARGET_HOSTS = ("example.com", "www.google.com", "openrouter.ai")
+
+
+def _public_tls_context():
+    # Independent, maintained public CA bundle; never trust a relay's private
+    # issuer, ignore certificate errors, or disable hostname verification.
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _tls_failure(exc):
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        code = getattr(exc, "verify_code", None)
+        label = {9: "NOT_YET_VALID", 10: "EXPIRED", 18: "SELF_SIGNED",
+                 19: "SELF_SIGNED_CHAIN", 20: "ISSUER_MISSING",
+                 21: "CHAIN_UNVERIFIED", 23: "REVOKED",
+                 62: "HOSTNAME_MISMATCH", 64: "IP_MISMATCH"}.get(code, "OTHER")
+        return f"TLS_CERT_{code if isinstance(code, int) else 'UNKNOWN'}_{label}"
+    if isinstance(exc, ssl.SSLError):
+        return "TLS_HANDSHAKE_FAILED"
+    if isinstance(exc, FreeVPNError):
+        return str(exc)[:140]
+    return type(exc).__name__
+
+
+def _resolve_targets(resolver=socket.getaddrinfo):
+    targets = []
+    for host in TARGET_HOSTS:
+        try:
+            rows = resolver(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+            addresses = sorted({str(ipaddress.IPv4Address(row[4][0])) for row in rows
+                                if ipaddress.IPv4Address(row[4][0]).is_global})
+        except (OSError, ValueError, TypeError, IndexError):
+            addresses = []
+        if len(addresses) > 16:
+            addresses = addresses[:16]
+        targets.append((host, tuple(addresses)))
+    _target_addresses(tuple(targets))
+    return tuple(targets)
+
+
+def _target_addresses(targets):
+    if tuple(host for host, _ in targets) != TARGET_HOSTS:
+        raise FreeVPNError("Unexpected VPN route destinations")
+    if not targets[-1][1] or not any(addresses for _, addresses in targets[:-1]):
+        raise FreeVPNError("Public API or both neutral DNS destinations unavailable")
+    all_addresses = set()
+    for _, addresses in targets:
+        if len(addresses) > 16:
+            raise FreeVPNError("Invalid VPN destination count")
+        for address in addresses:
+            value = ipaddress.IPv4Address(address)
+            if not value.is_global:
+                raise FreeVPNError("Non-public VPN destination rejected")
+            all_addresses.add(str(value))
+    return sorted(all_addresses)
+
+
+def _profile_route_script(name, targets):
+    if not re.fullmatch(r"UA_FREE_TEMP_[0-9a-f]{32}", name):
+        raise FreeVPNError("Invalid VPN profile ownership")
+    return "; ".join(
+        f"Add-VpnConnectionRoute -ConnectionName '{name}' "
+        f"-DestinationPrefix '{address}/32' -RouteMetric 9999 | Out-Null"
+        for address in _target_addresses(targets))
+
+
+def _profile_routes_present(index, name, targets, powershell):
+    if not 0 < int(index) < 2**31 or not re.fullmatch(r"UA_FREE_TEMP_[0-9a-f]{32}", name):
+        raise FreeVPNError("Invalid VPN interface ownership")
+    prefixes = {address + "/32" for address in _target_addresses(targets)}
+    output = powershell(
+        f"$i=Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex {int(index)}; "
+        f"if ($i.InterfaceAlias -ne '{name}' -or $i.ConnectionState -ne 'Connected') "
+        "{ Write-Output '[]'; return }; "
+        f"$r=@(Get-NetRoute -AddressFamily IPv4 -InterfaceIndex {int(index)} "
+        "-PolicyStore ActiveStore | Where-Object {$_.State -eq 'Alive'} | "
+        "Select-Object -ExpandProperty DestinationPrefix); "
+        "ConvertTo-Json -InputObject $r -Compress")
+    routes = json.loads(output)
+    if not isinstance(routes, list):
+        return False
+    # A default route or an unexpected route covering arbitrary public
+    # destinations violates ordinary system routing. RAS may install its own
+    # endpoint/private/loopback routes. Only require our exact public hosts.
+    return "0.0.0.0/0" not in routes and prefixes.issubset(set(routes))
 
 
 def _windows_exe(name):
@@ -248,40 +354,14 @@ def _stop_guardian(process):
             process.stdout.close()
 
 
-def _route_script(index, name):
-    if not 0 < int(index) < 2**31 or not re.fullmatch(r"UA_FREE_TEMP_[0-9a-f]{32}", name):
-        raise FreeVPNError("Invalid network route ownership")
-    return (f"$i=Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex {int(index)}; "
-            f"if ($i.InterfaceAlias -ne '{name}' -or $i.ConnectionState -ne 'Connected') "
-            "{ throw 'The owned VPN interface is not connected' }; "
-            f"New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex {int(index)} "
-            "-NextHop '0.0.0.0' -RouteMetric 9999 -PolicyStore ActiveStore | Out-Null")
-
-
-def _elevated_route(index, name):
-    """Ask Windows for its ordinary UAC consent only if route addition needs it.
-
-    No persistent privileges, service, driver or certificate installation. The
-    child is limited to one fixed route on the exact owned VPN interface.
-    """
-    encoded = base64.b64encode(("$ErrorActionPreference='Stop'; " + _route_script(index, name)).encode("utf-16le")).decode("ascii")
-    exe = _windows_exe(r"WindowsPowerShell\v1.0\powershell.exe").replace("'", "''")
-    script = (f"$p=Start-Process -FilePath '{exe}' -Verb RunAs -Wait -PassThru "
-              f"-ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand','{encoded}'; "
-              "if ($p.ExitCode -ne 0) { throw 'Native route operation did not complete' }")
-    try:
-        _ps(script, timeout=90)
-    except Exception:
-        raise NativePermissionError("Windows route permission not granted") from None
-
-
 class WindowsSSTP:
     """Own one uniquely named native connection. Never touches other profiles."""
     def __init__(self, *, runner=_run, powershell=_ps, best_default=_best_default_index,
-                 guardian_factory=_start_guardian, guardian_stop=_stop_guardian, elevated_route=_elevated_route):
+                 guardian_factory=_start_guardian, guardian_stop=_stop_guardian,
+                 target_resolver=_resolve_targets, route_check=_profile_routes_present, sleep=time.sleep):
         self._run, self._ps, self._best_default = runner, powershell, best_default
         self._guardian_factory, self._guardian_stop = guardian_factory, guardian_stop
-        self._elevated_route = elevated_route
+        self._target_resolver, self._route_check, self._sleep = target_resolver, route_check, sleep
         self._guardian = None
         self._lock = threading.RLock()
         self._name = "UA_FREE_TEMP_" + uuid.uuid4().hex
@@ -300,6 +380,10 @@ class WindowsSSTP:
             if self._owned:
                 raise FreeVPNError("Connection already owned")
             baseline = self._best_default()
+            targets = self._target_resolver()
+            addresses = _target_addresses(targets)
+            if relay.address and relay.address in addresses:
+                raise FreeVPNError("VPN relay overlaps a destination route")
             name = self._name
             endpoint = relay.host if relay.port == 443 else f"{relay.host}:{relay.port}"
             # All interpolated values are generated hexadecimal or allowlisted DNS.
@@ -315,6 +399,10 @@ class WindowsSSTP:
                 self._ps(f"Add-VpnConnection -Name '{name}' -ServerAddress '{endpoint}' "
                          "-TunnelType Sstp -EncryptionLevel Required -AuthenticationMethod MSChapv2 "
                          "-SplitTunneling -Force | Out-Null")
+                stage = "PROFILE_ROUTES"
+                # The OS installs these routes itself when dialing our profile.
+                # No New-NetRoute, RunAs, admin token or global route changes.
+                self._ps(_profile_route_script(name, targets))
                 stage = "CONNECT"
                 self._run([_windows_exe("rasdial.exe"), name, "vpn", "vpn"], timeout)
                 stage = "INTERFACE"
@@ -324,26 +412,21 @@ class WindowsSSTP:
                 stage = "ROUTE_GUARD"
                 if index <= 0 or index == baseline or self._best_default() != baseline:
                     raise FreeVPNError("Unexpected initial VPN default route")
-                stage = "INTERFACE_ROUTE"
-                # The VPN profile API rejects a split-tunnel default route on
-                # some builds. Add an active, high-metric route only on the
-                # connected VPN interface; disconnect removes that interface.
-                try:
-                    self._ps(_route_script(index, name))
-                except subprocess.CalledProcessError as exc:
-                    if not re.search(r"(?:WIN32\s+5\b|0x80070005|access is denied|access denied)", exc.stderr or "", re.I):
-                        raise
-                    self._elevated_route(index, name)
+                stage = "PROFILE_ROUTE_READBACK"
+                for attempt in range(4):
+                    if self._route_check(index, name, targets, self._ps):
+                        break
+                    if attempt < 3:
+                        self._sleep(0.5)
+                else:
+                    raise FreeVPNError("VPN profile routes absent after dial")
                 stage = "ROUTE_GUARD"
                 if self._best_default() != baseline:
                     raise FreeVPNError("VPN unexpectedly changed the default route")
-                self.interface = Interface(index, source)
+                self.interface = Interface(index, source, targets)
                 return self.interface
             except Exception as exc:
-                if isinstance(exc, NativePermissionError):
-                    self.close()
-                    raise
-                detail = ""
+                detail = " / " + str(exc)[:120] if isinstance(exc, FreeVPNError) else ""
                 if isinstance(exc, subprocess.CalledProcessError):
                     # Native error ID only; do not log endpoint, profile or command.
                     match = re.search(r"FullyQualifiedErrorId\s*:\s*([A-Za-z0-9_.:, -]+)", exc.stderr or "")
@@ -385,20 +468,29 @@ class WindowsSSTP:
 class BoundHTTPSConnection(http.client.HTTPSConnection):
     """Use WinSock IP_UNICAST_IF and bind the VPN IP; no direct fallback."""
     def __init__(self, host, interface: Interface, *, timeout=20):
-        super().__init__(host, 443, timeout=timeout, context=ssl.create_default_context())
+        super().__init__(host, 443, timeout=timeout, context=_public_tls_context())
         self.interface = interface
 
     def connect(self):
         if os.name != "nt":
             raise FreeVPNError("Native interface binding requires Windows")
-        rows = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)
-        for row in rows:
-            address = row[4]
+        # Use only the previously admitted host's pinned public IPv4 set.
+        # DNS churn cannot silently escape the installed routes.
+        addresses = dict(self.interface.targets).get(self.host, ())
+        if not addresses:
+            raise FreeVPNError("VPN destination not admitted")
+        deadline = time.monotonic() + float(self.timeout)
+        failures = []
+        for number, ip in enumerate(addresses, 1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            address = (str(ipaddress.IPv4Address(ip)), self.port)
             if not ipaddress.ip_address(address[0]).is_global:
                 continue
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
-                sock.settimeout(self.timeout)
+                sock.settimeout(min(remaining, 6.0))
                 # WinSock IP_UNICAST_IF takes an interface index in network order.
                 sock.setsockopt(socket.IPPROTO_IP, 31, struct.pack("!I", self.interface.index))
                 sock.bind((self.interface.source, 0))
@@ -406,13 +498,15 @@ class BoundHTTPSConnection(http.client.HTTPSConnection):
                 if sock.getsockname()[0] != self.interface.source:
                     raise FreeVPNError("VPN socket source mismatch")
                 self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                self.sock.settimeout(self.timeout)
                 return
-            except ssl.SSLError:
+            except (ssl.SSLError, OSError, FreeVPNError) as exc:
+                # A failed certificate means this endpoint is rejected. Try
+                # only other already-admitted IPs of the SAME TLS hostname,
+                # before sending any HTTP headers/credentials/body.
+                failures.append(f"ip{number}:{_tls_failure(exc)}")
                 sock.close()
-                raise
-            except (OSError, FreeVPNError):
-                sock.close()
-        raise FreeVPNError("No reachable address on the selected VPN interface")
+        raise FreeVPNError("VPN_TLS " + self.host + " " + ",".join(failures[:8]))
 
 
 def probe_https(interface: Interface, url: str, *, timeout=20):
@@ -430,8 +524,25 @@ def probe_https(interface: Interface, url: str, *, timeout=20):
         connection.close()
 
 
+def _qualify_neutral(interface, probe):
+    checks = []
+    for url, expected in NEUTRAL_PROBES:
+        host = urlsplit(url).hostname
+        if interface.targets and not dict(interface.targets).get(host):
+            checks.append(f"{host}:DNS_UNAVAILABLE")
+            continue
+        try:
+            status = probe(interface, url, timeout=8)
+            checks.append(f"{host}:HTTP_{status}")
+            if status == expected:
+                return tuple(checks)
+        except Exception as exc:
+            checks.append(f"{host}:{_tls_failure(exc)}")
+    raise FreeVPNError("NEUTRAL_TLS " + "; ".join(checks))
+
+
 def connect_available(*, directory=discover, factory=WindowsSSTP, probe=probe_https,
-                      attempts=3, connect_timeout=45):
+                      attempts=5, connect_timeout=25):
     """Discover and connect automatically; qualify ordinary TLS reachability.
 
     Only admission failures before the application sends any request may cause
@@ -441,19 +552,21 @@ def connect_available(*, directory=discover, factory=WindowsSSTP, probe=probe_ht
     if not 1 <= attempts <= 5:
         raise ValueError("invalid attempt count")
     failures = []
-    for relay in directory()[:attempts]:
+    for number, relay in enumerate(directory()[:attempts], 1):
         client = factory()
         try:
             interface = client.connect(relay, timeout=connect_timeout)
-            if probe(interface, "https://example.com/", timeout=12) != 200:
-                raise FreeVPNError("Neutral HTTPS qualification failed")
+            client.neutral_checks = _qualify_neutral(interface, probe)
+            # Preserve failed attempts even when a later relay succeeds.
+            client.admission_failures = tuple(failures)
             return client
         except Exception as exc:
-            if isinstance(exc, NativePermissionError):
-                client.close()
-                raise
-            failures.append(str(exc) if isinstance(exc, FreeVPNError) else type(exc).__name__)
+            detail = str(exc) if isinstance(exc, FreeVPNError) else type(exc).__name__
+            failures.append(f"attempt {number}: {detail[:420]}")
             client.close()
             if getattr(client, "_owned", False):
-                raise FreeVPNError("Previous VPN cleanup not confirmed") from None
-    raise FreeVPNError("No free relay qualified: " + "; ".join(failures))
+                failures.append("Previous VPN cleanup not confirmed")
+                raise RelayAdmissionError(failures) from None
+    if not failures:
+        failures.append("No advertised candidate")
+    raise RelayAdmissionError(failures)

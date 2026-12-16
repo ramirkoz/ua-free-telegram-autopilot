@@ -147,7 +147,7 @@ jobs:
           # 2.3.50: Python on Windows ships without IANA timezone data. The
           # portable --target environment is distinct from CI Python; install
           # tzdata into the actual isolated runtime, not only requirements.txt.
-          python -m pip install --disable-pip-version-check --no-compile --target $sp 'cryptography>=42,<47' 'Telethon>=1.36,<2' 'Pillow>=11.3,<13' 'tzdata>=2025.2' 'beautifulsoup4==4.14.3' 'soupsieve==2.8.4' 'typing-extensions==4.16.0' 'urllib3==2.8.1' pip
+          python -m pip install --disable-pip-version-check --no-compile --target $sp 'cryptography>=42,<47' 'Telethon>=1.36,<2' 'Pillow>=11.3,<13' 'tzdata>=2025.2' 'beautifulsoup4==4.14.3' 'soupsieve==2.8.4' 'typing-extensions==4.16.0' 'urllib3==2.8.1' 'certifi==2026.11.20' pip
           if ($LASTEXITCODE -ne 0) { throw 'portable runtime dependency install failed' }
 
           Copy-Item telegram_autopilot -Destination $stage -Recurse -Force
@@ -317,15 +317,35 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Packaged Kyiv zoneinfo/editorial smoke failed' }
           } finally { Pop-Location }
           
-      - name: Qualify exact packaged V2 native OpenRouter route
+      - name: Qualify exact Portable under real non-administrator account
         shell: pwsh
+        env:
+          # Only this ephemeral CI VM uses a disposable local non-admin account.
+          CI_VPN_TEST: '1'
         run: |
-          $ErrorActionPreference='Stop'
-          $stage=$env:PORTABLE_STAGE
-          New-Item -ItemType File -Path (Join-Path $stage 'FREE_VPN_QUALIFIED') | Out-Null
-          Push-Location $stage
+          $ErrorActionPreference = "Stop"
+          $root=$env:PORTABLE_STAGE
+          New-Item -ItemType File -Path (Join-Path $root 'FREE_VPN_QUALIFIED') | Out-Null
+          $name = "uavpn" + [Guid]::NewGuid().ToString("N").Substring(0,10)
+          $secret = [Guid]::NewGuid().ToString("N") + "aA!9"
+          $secure = ConvertTo-SecureString $secret -AsPlainText -Force
+          $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $secure)
+          $work = Join-Path $env:PUBLIC ("vpn-admission-" + [Guid]::NewGuid().ToString("N"))
+          $copy = Join-Path $work 'Portable'
+          $user = New-LocalUser -Name $name -Password $secure -AccountNeverExpires
           try {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path $work | Out-Null
+            Copy-Item -LiteralPath $root -Destination $copy -Recurse
+            # Grant only the disposable named user access to this test copy.
+            & icacls $work /grant ("*" + $user.SID.Value + ":(OI)(CI)M") /T /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Fixture directory ACL setup failed" }
+            $script = Join-Path $work 'admission.py'
             @'
+          import ctypes, certifi, ssl
+          assert not ctypes.windll.shell32.IsUserAnAdmin()
+          assert certifi.__version__=='2026.11.20'
+          print('AP_NON_ADMIN_TOKEN',flush=True)
           from telegram_autopilot import free_vpn
           from telegram_autopilot.network import adaptive_network_status, invalidate_adaptive_network
           from telegram_autopilot.free_vpn_transport import release_enabled
@@ -339,7 +359,7 @@ jobs:
               try:
                   status, headers, result = _request_json("https://openrouter.ai/api/v1/models", method="GET", timeout_seconds=45, single_request=True)
                   state=adaptive_network_status()["native_free_vpn"]["state"]
-                  print("PACKAGED_V2_NATIVE_ROUTE",state,"HTTP",status,flush=True)
+                  print("PACKAGED_V2_NATIVE_ROUTE",state,"HTTP",status,adaptive_network_status()["native_free_vpn"],flush=True)
                   assert state=="VPN_READY", "Direct fallback was used, not VPN"
                   assert status==200 and isinstance(result.get("data"),list) and result["data"]
                   assert free_vpn._best_default_index()==before
@@ -352,10 +372,24 @@ jobs:
               print("PACKAGED_NATIVE_FOREIGN_PROFILE_PRESERVED")
           finally:
               free_vpn._ps(f"Remove-VpnConnection -Name '{sentinel}' -Force | Out-Null")
-          '@ | & .\_runtime_console.exe -I -
-            if ($LASTEXITCODE -ne 0) { throw 'Packaged V2 native VPN qualification failed' }
+          '@ | Set-Content -Path $script -Encoding utf8
+            $stdout = Join-Path $work 'stdout.txt'
+            $stderr = Join-Path $work 'stderr.txt'
+            $console = Join-Path $copy '_runtime_console.exe'
+            # No runas/UAC. Create the process using the explicit low-privilege identity.
+            $process = Start-Process -FilePath $console -ArgumentList @('-I', ('"' + $script + '"')) -WorkingDirectory $copy -Credential $credential -LoadUserProfile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+            if (-not $process.WaitForExit(360000)) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw "Non-admin native qualification timed out"
+            }
+            Get-Content $stdout
+            Get-Content $stderr
+            if ($process.ExitCode -ne 0 -or -not (Select-String -Path $stdout -Pattern 'PACKAGED_V2_NATIVE_OPENROUTER_PUBLIC_OK' -Quiet)) {
+              throw "Standard user native route qualification failed"
+            }
           } finally {
-            Pop-Location
+            Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
           }
 
       - name: Validate real first-run Codex bootstrap
@@ -463,6 +497,11 @@ jobs:
           $dist=Join-Path $PWD 'dist-v2'
           $stage=$env:PORTABLE_STAGE
           $portableZip=Join-Path $dist "$env:PORTABLE_NAME.zip"
+          if ((Split-Path -Parent $stage) -ne $dist -or (Split-Path -Leaf $stage) -ne $env:PORTABLE_NAME -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Unexpected CI stage' }
+          foreach ($relative in @('Data','Tools\Codex')) {
+            $item=Join-Path $stage $relative
+            if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
+          }
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
           $portableBytes=(Get-Item $portableZip).Length
           Write-Host "PORTABLE_ZIP_BYTES=$portableBytes"
@@ -483,7 +522,8 @@ jobs:
               assert z.read("V2_VERSION.txt").decode().strip()==version
               assert "FREE_VPN_QUALIFIED" in names
               assert "telegram_autopilot/free_vpn.py" in names and "telegram_autopilot/free_vpn_transport.py" in names
-              assert not any(n.startswith("Data/") or n.startswith("Tools/Codex/") or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env")) for n in names), "Runtime data in Portable"
+              assert not any(n.startswith("Data/") or n.startswith("Tools/Codex/") or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env")) for n in names), [n for n in names if n.startswith(("Data/","Tools/Codex/")) or n.lower().endswith((".sqlite3",".db",".wal",".shm",".log",".env"))][:10]
+              assert any(n.endswith("/certifi/cacert.pem") for n in names)
           print("V2_NATIVE_RELEASE_ZIP_OK")
           '@ | Set-Content (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') -Encoding utf8
           python (Join-Path $env:RUNNER_TEMP 'validate_v2_zip.py') $portableZip $env:VERSION
