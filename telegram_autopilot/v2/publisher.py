@@ -959,7 +959,10 @@ class Publisher:
         from .editorial import hard_editorial_reject, prepublish_quality_issues
         from .source_gap_2373 import missing_local_context, issue as source_gap_issue
         from .residual_2373 import expired_outage_schedule, incompatible_unit_issue
-        critical = missing_local_context(article) or expired_outage_schedule(article) or source_gap_issue(current_text) or incompatible_unit_issue(current_text) or hard_editorial_reject(channel, article, current_text)
+        from . import editorial_pipeline_24 as pipeline24
+        from .newsdesk_2427 import issue as desk_issue
+        desk_stop = desk_issue(pipeline24.lane(channel), article, current_text) if pipeline24.enabled(channel) else ""
+        critical = desk_stop or missing_local_context(article) or expired_outage_schedule(article) or source_gap_issue(current_text) or incompatible_unit_issue(current_text) or hard_editorial_reject(channel, article, current_text)
         if critical:
             self.store.reject_editorial_article(article_id, "2.1.0 editorial hard stop: " + critical)
             event(

@@ -2425,7 +2425,8 @@ class V2Store:
                                 "MEDIA_PREWRITE", "QUALITY_RETRY", "TELEGRAM_VIDEO_PENDING")
                         first = retry_lane(rows[0])
                         rows = [item for item in rows if retry_lane(item) == first]
-                    rows=rank_batch(rows)
+                    from .newsdesk_2427 import balance
+                    rows=balance(con,channel_id,rank_batch(rows))
                 row=rows[0] if rows else None
                 if row is None:
                     con.commit()
