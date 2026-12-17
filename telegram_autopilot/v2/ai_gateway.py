@@ -48,7 +48,7 @@ _CONTRACT_FAILURE_MARKERS = (
     "editor_2330_publish_without_source_evidence", "support_2364_", "virality_2369_invalid_hook", "virality_2369_missing_retell_fact",
     "reader_2359_missing_boolean", "reader_2359_missing_reason", "reader_2359_invalid",
     "expecting value", "expecting property name", "unterminated string",
-    "brief24_unverified_evidence", "brief24_date", "brief24_signature", "brief24_fact_list", "brief24_field_", "review24_checks", "review24_local_qa_unresolved",
+    "brief24_unverified_evidence", "brief24_date", "brief24_signature", "brief24_fact_list", "brief24_field_", "review24_checks", "review24_contradiction", "review24_local_qa_unresolved",
 )
 
 
@@ -509,6 +509,13 @@ class AIGateway:
         event("ai", "unreliable models tried last for this task", purpose=str(purpose or "content"),
               models=[s.model for s in demoted][:6], operator_configuration_unchanged=True)
         return [s for s in slots if s not in demoted] + demoted
+
+    def _story_review_order(self, slots):
+        def rank(slot):
+            model = slot.model.casefold()
+            return (self._contract_unreliable("reader_gate", model),
+                    model == "qwen/qwen3.7-flash")
+        return sorted(slots, key=rank)
 
     def _provider_slots(self, provider: str, cfg) -> list[legacy_ai.Slot]:
         if provider == "openrouter":
@@ -1001,6 +1008,10 @@ class AIGateway:
                 ordered_paid.sort(key=lambda slot: (slot.model.casefold().endswith("-pro"),
                     self._contract_unreliable(purpose, slot.model),
                     estimated_request_usd(prices[slot.model], len(text_prompt), max_output_tokens)))
+            elif wire_contract == "story_review_24":
+                # Budget admits at most two attempts. Keep a reasoning-only
+                # fallback behind other healthy reviewers for this JSON task.
+                ordered_paid = self._story_review_order(ordered_paid)
         # 2.4.16: the owner copy rule applies even to manual routes. Known
         # nonzero pricing and the exact approved model list are mandatory.
         from .writing_quality_2416 import COPY_PURPOSES, paid_copy_slot

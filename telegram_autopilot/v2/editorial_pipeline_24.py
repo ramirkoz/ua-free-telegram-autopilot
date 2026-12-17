@@ -288,7 +288,7 @@ def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
         'natural_ukrainian — грамотність; no_padding — без повторів. '
         'Для fix/reject quote — дослівний унікальний уривок POST до 1000 символів. '
         'Для fix replacement="", змістова правка потребує evidence — точну цитату SOURCE 12–320 символів; '
-        'для пропущеного факту вкажи найближче речення. Publish: усі true, issues=[]. Лише завершений JSON.')
+        'для пропущеного факту вкажи найближче речення. Publish: усі true, issues=[]. Для fix чи reject принаймні одна відповідна перевірка false та щонайменше один запис issues. Лише завершений JSON.')
     rules+='\n'+newsroom_review(role)
     if spelling and spelling.get('words'):
         rules+='\nЯкщо verdict=publish, додай spelling_ok: масив усіх точних слів з local_spelling.words, які після перевірки контексту справді нормативні або є коректними назвами/термінами. Якщо хоча б одне слово помилкове — fix, natural_ukrainian=false, issues із точною цитатою. Не підтверджуй помилку формально.'
@@ -358,7 +358,7 @@ def write(engine,channel,article,selection,hard):
     rv=get_receipt(store,aid,'review',review_token)
     if rv is None:
         prompt,spelling_words=checked_review_prompt(article,source,brief,text,channel)
-        if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:240] for i in draft_issues[:4]))+'. Не повертай publish для невиправленої чернетки. Якщо тему можна зберегти, поверни fix з точним quote, порожнім replacement та evidence з SOURCE; не вигадуй факти.\n'+prompt
+        if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:240] for i in draft_issues[:4]))+'. Не повертай publish для невиправленої чернетки. У checks познач відповідний недолік як false, issues не може бути порожнім. Якщо тему можна зберегти, поверни fix з точним quote, порожнім replacement та evidence з SOURCE; не вигадуй факти.\n'+prompt
         def validate_review(raw):
             parsed=parse_review(raw,text,spelling_words=spelling_words)
             if draft_issues and parsed['verdict']=='publish':

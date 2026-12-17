@@ -183,7 +183,7 @@ class SupervisorService:
                 )
             }
             active = int(con.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('QUEUED','WAITING','LEASED')").fetchone()[0] or 0)
-            due = int(con.execute("SELECT COUNT(*) FROM jobs WHERE state='QUEUED' AND available_at<=?", (now_iso(),)).fetchone()[0] or 0)
+            due = int(con.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('QUEUED','WAITING') AND datetime(available_at)<=datetime(?)", (now_iso(),)).fetchone()[0] or 0)
             last_job_update = str(con.execute("SELECT COALESCE(MAX(updated_at),'') FROM jobs").fetchone()[0] or "")
             published_total = int(con.execute("SELECT COUNT(*) FROM articles WHERE stage='PUBLISHED' AND datetime(published_at)>=datetime('now','-7 days')").fetchone()[0] or 0)
             published_today = int(
@@ -338,19 +338,24 @@ class SupervisorService:
                 starvation_hours = max(1, int(ch["output_starvation_window_hours"] or 4))
                 cut_starvation = datetime.fromtimestamp(now_ts - starvation_hours * 3600, tz=timezone.utc).astimezone().isoformat(timespec="seconds")
                 published_starvation = int(con.execute("SELECT COUNT(*) FROM articles WHERE channel_id=? AND stage='PUBLISHED' AND datetime(published_at)>=datetime(?)", (cid, cut_starvation)).fetchone()[0] or 0)
-                jobs_done_starvation = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='DONE' AND datetime(updated_at)>=datetime(?)", (cid, cut_starvation)).fetchone()[0] or 0)
-                rejected_starvation = int(con.execute("""SELECT COUNT(*) FROM jobs j JOIN articles a ON a.id=j.article_id
-                    WHERE j.channel_id=? AND j.state='DONE' AND a.decision='REJECT' AND datetime(j.updated_at)>=datetime(?)""", (cid, cut_starvation)).fetchone()[0] or 0)
-                duplicates_starvation = int(con.execute("""SELECT COUNT(*) FROM jobs j JOIN articles a ON a.id=j.article_id
-                    WHERE j.channel_id=? AND j.state='DONE' AND a.decision='DUPLICATE' AND datetime(j.updated_at)>=datetime(?)""", (cid, cut_starvation)).fetchone()[0] or 0)
-                jobs_done_10m = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='DONE' AND datetime(updated_at)>=datetime(?)", (cid, cut10)).fetchone()[0] or 0)
-                jobs_done_30m = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='DONE' AND datetime(updated_at)>=datetime(?)", (cid, cut30)).fetchone()[0] or 0)
-                jobs_done_60m = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='DONE' AND datetime(updated_at)>=datetime(?)", (cid, cut60)).fetchone()[0] or 0)
+                # Restrict joins to recent completions and count all overlapping
+                # windows in one read, including timestamps with UTC offsets.
+                counts = con.execute("""
+                    SELECT COUNT(*),
+                           COUNT(CASE WHEN a.decision='REJECT' THEN 1 END),
+                           COUNT(CASE WHEN a.decision='DUPLICATE' THEN 1 END),
+                           COUNT(CASE WHEN datetime(j.updated_at)>=datetime(:ten) THEN 1 END),
+                           COUNT(CASE WHEN datetime(j.updated_at)>=datetime(:half) THEN 1 END),
+                           COUNT(CASE WHEN datetime(j.updated_at)>=datetime(:hour) THEN 1 END),
+                           COUNT(CASE WHEN datetime(j.updated_at)>=datetime(:half) AND a.decision='REJECT' THEN 1 END),
+                           COUNT(CASE WHEN datetime(j.updated_at)>=datetime(:half) AND a.decision='DUPLICATE' THEN 1 END)
+                    FROM jobs j LEFT JOIN articles a ON a.id=j.article_id
+                    WHERE j.channel_id=:cid AND j.state='DONE'
+                      AND datetime(j.updated_at)>=datetime(:window)
+                """, dict(cid=cid, ten=cut10, half=cut30, hour=cut60, window=cut_starvation)).fetchone()
+                (jobs_done_starvation, rejected_starvation, duplicates_starvation,
+                 jobs_done_10m, jobs_done_30m, jobs_done_60m, rejected_30m, duplicates_30m) = counts
                 jobs_waiting_10m = int(con.execute("SELECT COUNT(*) FROM jobs WHERE channel_id=? AND state='WAITING' AND datetime(updated_at)>=datetime(?)", (cid, cut10)).fetchone()[0] or 0)
-                rejected_30m = int(con.execute("""SELECT COUNT(*) FROM jobs j JOIN articles a ON a.id=j.article_id
-                    WHERE j.channel_id=? AND j.state='DONE' AND a.decision='REJECT' AND datetime(j.updated_at)>=datetime(?)""", (cid, cut30)).fetchone()[0] or 0)
-                duplicates_30m = int(con.execute("""SELECT COUNT(*) FROM jobs j JOIN articles a ON a.id=j.article_id
-                    WHERE j.channel_id=? AND j.state='DONE' AND a.decision='DUPLICATE' AND datetime(j.updated_at)>=datetime(?)""", (cid, cut30)).fetchone()[0] or 0)
                 sources_total = int(con.execute("SELECT COUNT(*) FROM sources WHERE channel_id=? AND enabled=1", (cid,)).fetchone()[0] or 0)
                 recent_source_errors = int(con.execute("SELECT COUNT(*) FROM sources WHERE channel_id=? AND enabled=1 AND last_error<>'' AND last_checked_at>=?", (cid, cut15)).fetchone()[0] or 0)
                 last_source_check = str(con.execute("SELECT COALESCE(MAX(last_checked_at),'') FROM sources WHERE channel_id=? AND enabled=1", (cid,)).fetchone()[0] or "")
