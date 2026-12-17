@@ -68,8 +68,8 @@ def scope_media(layout_json, fallback, evidence, *, source_url=""):
     return json.dumps(layout,ensure_ascii=False),[x for x in fallback if asset_key(*decode_media(x)) in keys]
 
 
-def recover_science(store, started_at):
-    """One-time re-admission of untouched current-day start-fence rejects.
+def recover_science(store, started_at, *, midnight=False):
+    """One-time re-admission of untouched start or calendar rejects.
     All actual selection/QA/provenance and final delivery gates still run.
     """
     from .editorial_owner_2368 import role, source_reason
@@ -81,13 +81,14 @@ def recover_science(store, started_at):
     hours=min(24,max(1,int(channel.max_age_hours or 24)))
     with store.transaction() as con:
         con.execute('BEGIN IMMEDIATE')
-        key='science_continuation_2419'
+        key='science_midnight_2425' if midnight else 'science_continuation_2419'
+        reason='SOURCE_FRESHNESS:' + ('SOURCE_NOT_CURRENT_DAY' if midnight else 'SOURCE_PREDATES_RUNTIME_START')
         if con.execute('SELECT 1 FROM meta WHERE key=?',(key,)).fetchone():return 0
         rows=con.execute("""SELECT a.*,j.id AS restore_job_id FROM articles a
           JOIN jobs j ON j.article_id=a.id AND j.job_type='process' AND j.state='DONE'
           JOIN sources s ON s.id=a.source_id AND s.enabled=1
           WHERE a.channel_id=1 AND a.stage='ARCHIVED' AND a.decision='REJECT'
-          AND a.reject_reason='SOURCE_FRESHNESS:SOURCE_PREDATES_RUNTIME_START'
+          AND a.reject_reason=? AND COALESCE(a.duplicate_of,0)=0
           AND a.last_error_code='EDITORIAL_HARD_REJECT'
           AND COALESCE(a.published_at,'')='' AND COALESCE(a.telegram_message_id,'')=''
           AND ((COALESCE(a.ready_at,'')='' AND COALESCE(a.draft_text,'')='' AND COALESCE(a.final_text,'')='' AND j.attempts=0)
@@ -98,17 +99,20 @@ def recover_science(store, started_at):
           AND NOT EXISTS(SELECT 1 FROM editorial_actions e WHERE e.article_id=a.id)
           AND NOT EXISTS(SELECT 1 FROM jobs k WHERE k.article_id=a.id AND k.state<>'DONE')
           AND NOT EXISTS(SELECT 1 FROM articles p WHERE p.channel_id=1 AND p.id<>a.id AND p.canonical_source_url=a.canonical_source_url AND p.stage='PUBLISHED')
-          ORDER BY julianday(a.source_published_at) DESC,a.id DESC LIMIT 100""").fetchall()
+          ORDER BY CASE WHEN a.ready_at<>'' THEN 0 ELSE 1 END, julianday(a.source_published_at) DESC,a.id DESC LIMIT 100""",(reason,)).fetchall()
         count=0
         for row in rows:
             if count>=8:break
-            if strict_runtime_source_rejection_2367(row['source_published_at'],started_at,discovered_at=row['discovered_at'],now=local,rolling_window_hours=hours,allow_prestart=True,current_day_only=True):continue
+            if strict_runtime_source_rejection_2367(row['source_published_at'],started_at,discovered_at=row['discovered_at'],now=local,rolling_window_hours=hours,allow_prestart=True,current_day_only=not midnight):continue
+            if midnight:
+                from .science_slots_2425 import fits, next_slot
+                if not fits(channel,row['source_published_at'],next_slot(channel,now=local)):continue
             if source_reason(channel,row):continue
             if row['ready_at'] and row['final_text']:
-                con.execute("UPDATE articles SET stage='READY',decision='PUBLISH',blocked_by='NONE',reject_reason='',status_detail='RESTORED_CURRENT_DAY_2419',last_error_code='',last_error_detail='',next_retry_at='' WHERE id=?",(row['id'],))
+                con.execute("UPDATE articles SET stage='READY',decision='PUBLISH',blocked_by='NONE',reject_reason='',status_detail='RESTORED_FRESH_SCIENCE',last_error_code='',last_error_detail='',next_retry_at='' WHERE id=?",(row['id'],))
                 count+=1
                 continue
-            con.execute("UPDATE articles SET stage='COLLECTED',decision='PENDING',blocked_by='NONE',reject_reason='',status_detail='RESTORED_CURRENT_DAY_2419',last_error_code='',last_error_detail='',next_retry_at='' WHERE id=?",(row['id'],))
+            con.execute("UPDATE articles SET stage='COLLECTED',decision='PENDING',blocked_by='NONE',reject_reason='',status_detail='RESTORED_FRESH_SCIENCE',last_error_code='',last_error_detail='',next_retry_at='' WHERE id=?",(row['id'],))
             con.execute("UPDATE jobs SET state='QUEUED',lease_owner='',lease_until='',error_code='',error_detail='',available_at=?,updated_at=? WHERE id=?",(started_at,started_at,row['restore_job_id']))
             count+=1
         con.execute('INSERT INTO meta(key,value) VALUES(?,?)',(key,started_at))

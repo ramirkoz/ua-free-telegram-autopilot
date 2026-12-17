@@ -19,6 +19,7 @@ from .media_pipeline import processing_media_gate
 from .publisher import Publisher
 from .freshness_fence_241 import source_freshness_rejection, strict_runtime_source_rejection_2367
 from .storage import V2Store
+from . import science_slots_2425 as slots
 
 
 @dataclass(slots=True)
@@ -202,6 +203,8 @@ class RuntimeEngine:
         recovered = recover_creative_2385(self.store, self.started_at)
         from .output_recovery_2419 import recover_science
         recovered_science = recover_science(self.store, self.started_at)
+        recovered_midnight = recover_science(self.store, self.started_at, midnight=True)
+        event("ingest", "2425 CTRL calendar-only recovery", restored=recovered_midnight)
         event("ingest", "2419 current-day science continuation", restored=recovered_science)
         from .retry_recovery_242 import recover
         recovered_retries = recover(self.store, previous_started_at, self.started_at)
@@ -310,6 +313,8 @@ class RuntimeEngine:
                 # not allow the worker to spend AI quota preparing dozens of posts that
                 # cannot be published yet.
                 ready_count, ready_usable = _ready_buffer_counts(self.store, channel_id)
+                if channel_id == 1 and channel.mode == ChannelMode.EDITORIAL and ready_usable:
+                    ready_usable = slots.capacity(self.store, channel)
                 ready_buffer = max(1, min(2, int(channel.max_posts_per_cycle or 1)))
                 can_publish, publish_reason = self.publisher.can_publish_now(channel_id)
                 if ready_usable >= ready_buffer and not can_publish:
@@ -325,6 +330,8 @@ class RuntimeEngine:
                         purged = _reject_source_ineligible_ready_2330(self.store, channel_id)
                         if purged:
                             ready_count, ready_usable = _ready_buffer_counts(self.store, channel_id)
+                            if channel_id == 1 and channel.mode == ChannelMode.EDITORIAL:
+                                ready_usable = slots.capacity(self.store, channel)
                         if ready_usable >= ready_buffer:
                             # 2.3.34: prune only source-proven ineligible pre-AI
                             # queued work while cadence temporarily fills READY.
@@ -478,7 +485,7 @@ class RuntimeEngine:
             reason = strict_runtime_source_rejection_2367(
                 str(row["source_published_at"] or ""), self.started_at,
                 checkpoint, discovered_at=str(row["discovered_at"] or ""),
-                rolling_window_hours=max_age, now=now, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                rolling_window_hours=max_age, now=now, allow_prestart=channel_id in (1, 2),
             )
             if reason:
                 detail = ("SOURCE_FRESHNESS:" + reason)[:2000]
@@ -582,12 +589,17 @@ class RuntimeEngine:
                 str(article["source_published_at"] or ""), self.started_at,
                 self.restart_checkpoints_260.get(str(article["source_id"]), ""),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2),
             )
             if stale_reason == "SOURCE_PREDATES_RUNTIME_START" and channel_for_freshness is not None:
                 from .retry_recovery_242 import allowed
                 if allowed(self.store, channel_for_freshness, article, self.started_at):
                     stale_reason = ""
+            if not stale_reason and channel_id == 1 and editorial_hours:
+                ahead = slots.capacity(self.store, channel_for_freshness)
+                slot = slots.next_slot(channel_for_freshness, self.store.last_published_at(1), ahead=ahead)
+                if not slots.fits(channel_for_freshness, article["source_published_at"], slot):
+                    stale_reason = "EXPIRES_BEFORE_OPEN_2425"
             if stale_reason:
                 self.store.reject_editorial_article(article_id, "SOURCE_FRESHNESS:" + stale_reason)
                 state.processed += 1

@@ -23,7 +23,7 @@ def retire_prestart_unattempted_2367(store, started_at: str) -> int:
                 cfg = con.execute('SELECT channel_mode,max_age_hours FROM channels WHERE id=?',(int(row['channel_id']),)).fetchone()
                 if cfg and cfg['channel_mode']=='editorial' and not strict_runtime_source_rejection_2367(
                     row['source_published_at'],started_at,discovered_at=row['discovered_at'],now=datetime.fromisoformat(started_at.replace("Z","+00:00")),
-                    rolling_window_hours=min(24,max(1,int(cfg['max_age_hours'] or 24))),allow_prestart=True,current_day_only=int(row['channel_id'])==1):
+                    rolling_window_hours=min(24,max(1,int(cfg['max_age_hours'] or 24))),allow_prestart=True):
                     continue
             published = _aware(str(row['source_published_at'] or ''))
             if published is not None and published >= started:

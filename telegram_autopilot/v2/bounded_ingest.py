@@ -264,7 +264,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 rejection = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
-                    rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                    rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2),
                 )
                 if not rejection:
                     return True
@@ -313,7 +313,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 for item in items:
                     if (len(facts(str(item.raw_text or ""))) >= 2
                             or strict_runtime_source_rejection_2367(str(item.published_at or ""),
-                                runtime_started_at, str(source_checkpoints.get(str(source.id), "")), rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1)
+                                runtime_started_at, str(source_checkpoints.get(str(source.id), "")), rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2))
                             or self._existing_reason(channel_id, source.id, item.external_id, item.url)):
                         continue
                     with commercial_fulltext_lock:
@@ -385,7 +385,7 @@ class BoundedStrictIngestService(StrictIngestService):
                     return not strict_runtime_source_rejection_2367(
                         str(item.published_at or ""), runtime_started_at,
                         str(source_checkpoints.get(str(source.id), "")),
-                        rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                        rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2),
                     ) and not source_reason(cfg, item)
                 def known_2376(item):
                     return bool(self._existing_reason(channel_id, source.id, item.external_id, item.url))
@@ -406,7 +406,7 @@ class BoundedStrictIngestService(StrictIngestService):
                 stale_reason = strict_runtime_source_rejection_2367(
                     str(item.published_at or ""), runtime_started_at,
                     str(source_checkpoints.get(str(source.id), "")),
-                    rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                    rolling_window_hours=editorial_rolling_hours, allow_prestart=channel_id in (1, 2),
                 ) if runtime_started_at else ""
                 if stale_reason:
                     stale_filtered += 1

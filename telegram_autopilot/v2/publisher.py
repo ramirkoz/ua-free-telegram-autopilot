@@ -322,7 +322,14 @@ class Publisher:
                 return article, current, "storage_missing"
             recovered = checked if force_provenance else build_publication_media_bundle(channel, updated, excluded_urls=excluded_urls)
             if force_provenance and hasattr(self.store,"recurrent_web_media_urls"):
-                recovered=filter_bundle(recovered,set(excluded_urls or ()) | self.store.recurrent_web_media_urls(int(article["id"])))
+                excluded = set(excluded_urls or ()) | self.store.recurrent_web_media_urls(int(article["id"]))
+                recovered = filter_bundle(recovered, excluded)
+                # New recurrence evidence may invalidate the selected lead after saving.
+                # Rerank the same verified article once with the expanded exclusion set.
+                if (not recovered.count and getattr(channel, "id", None) == 1
+                        and excluded.difference(excluded_urls or ())):
+                    alternative = build_publication_media_bundle(channel, updated, excluded_urls=excluded)
+                    recovered = filter_bundle(alternative, excluded)
             if not recovered.count:
                 return updated, recovered, "filtered_by_media_policy"
             return updated, recovered, "recovered"
@@ -733,7 +740,7 @@ class Publisher:
                 str(article["source_published_at"] or ""), started_at,
                 str(checkpoints.get(str(article["source_id"]), "")),
                 discovered_at=str(article["discovered_at"] or ""),
-                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2), current_day_only=channel_id == 1,
+                rolling_window_hours=editorial_hours, allow_prestart=channel_id in (1, 2),
             )
             if stale_reason == "SOURCE_PREDATES_RUNTIME_START":
                 from .retry_recovery_242 import allowed

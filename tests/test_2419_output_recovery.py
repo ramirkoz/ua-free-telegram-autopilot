@@ -92,11 +92,11 @@ def test_recovery_real_sqlite_no_editorial_replay(tmp_path):
     assert s.get_article(3)['stage']==s.get_article(4)['stage']==s.get_article(5)['stage']=='ARCHIVED'
     with s.connect() as c:assert c.execute('SELECT state FROM jobs WHERE id=1').fetchone()[0]=='QUEUED'
 
-def test_startup_preserves_science_only_current_day(tmp_path):
-    s=setup_store(tmp_path);add(s,1);add(s,2,ch=3);add(s,3,stamp='2026-12-13T23:55:00+02:00')
+def test_startup_preserves_science_rolling_window(tmp_path):
+    s=setup_store(tmp_path);add(s,1);add(s,2,ch=3);add(s,3,stamp='2026-12-13T23:55:00+02:00');add(s,4,stamp='2026-12-13T12:29:00+02:00')
     with s.connect() as c:c.execute("UPDATE articles SET stage='COLLECTED',decision='PENDING',blocked_by='NONE'")
     assert retire_prestart_unattempted_2367(s,NOW)==2
-    assert s.get_article(1)['stage']=='COLLECTED' and s.get_article(2)['stage']=='ARCHIVED' and s.get_article(3)['stage']=='ARCHIVED'
+    assert s.get_article(1)['stage']=='COLLECTED' and s.get_article(2)['stage']=='ARCHIVED' and s.get_article(3)['stage']=='COLLECTED' and s.get_article(4)['stage']=='ARCHIVED'
 
 def test_retry_bounded_separate_from_quality(tmp_path):
     s=setup_store(tmp_path);add(s,1)
@@ -109,3 +109,36 @@ def test_retry_bounded_separate_from_quality(tmp_path):
     assert s.get_article(1)['last_error_code']=='MEDIA_PREWRITE_EXHAUSTED_2419'
     with s.connect() as c:
         j=c.execute('SELECT * FROM jobs WHERE id=1').fetchone();assert j['attempts']==0 and j['state']=='DONE'
+
+def test_2425_cross_midnight_only_fresh_unattempted(tmp_path):
+    s=setup_store(tmp_path)
+    now='2026-12-17T09:05:00+02:00'
+    reason='SOURCE_FRESHNESS:SOURCE_NOT_CURRENT_DAY'
+    for i,t in [(139182,'20:00:00'),(139403,'21:11:48'),(6,'09:04:59'),(7,'19:21:10'),(8,'19:40:00')]:
+        add(s,i,stamp='2026-12-16T'+t+'+02:00',ready=True,reason=reason)
+    with s.connect() as c:
+        c.execute("UPDATE articles SET discovered_at='2026-12-16T21:30:00+02:00',ready_at='2026-12-16T22:22:00+02:00'")
+        c.execute("UPDATE articles SET telegram_message_id='123' WHERE id=7")
+        c.execute("UPDATE articles SET article_layout_json=? WHERE id=8",('{"telegram_delivery":{"state":"UNKNOWN"}}',))
+    with patch('telegram_autopilot.v2.editorial_owner_2368.source_reason',return_value=''):
+        assert recover_science(s,now,midnight=True)==2
+        assert recover_science(s,now,midnight=True)==0
+    assert all(s.get_article(i)['stage']=='READY' for i in [139182,139403])
+    assert all(s.get_article(i)['stage']=='ARCHIVED' for i in [6,7,8])
+
+
+def test_2425_science_window_and_interval():
+    from telegram_autopilot.v2.science_slots_2425 import next_slot, fits, capacity
+    ch=ChannelConfig(1,'CTRL+UA','',publish_start='08:00',publish_end='20:00',min_publish_interval_minutes=30,publish_24h=False,max_age_hours=24)
+    night=datetime.fromisoformat('2026-12-16T22:21:24+02:00')
+    slot=next_slot(ch,now=night)
+    assert slot==datetime.fromisoformat('2026-12-17T08:00:00+02:00')
+    assert not fits(ch,'2026-12-16T07:59:59+02:00',slot)
+    assert fits(ch,'2026-12-16T08:00:00+02:00',slot)
+    assert next_slot(ch,'2026-12-16T19:45:00+02:00',now=datetime.fromisoformat('2026-12-16T19:46:00+02:00'))==slot
+    store=Mock()
+    store.last_published_at.return_value=''
+    store.ready_articles.return_value=[dict(blocked_by='NONE',source_published_at='2026-12-16T'+t+'+02:00') for t in ('20:00:00','08:20:00','07:00:00')]
+    assert capacity(store,ch,now=night)==1
+    store.ready_articles.return_value[1]['source_published_at']='2026-12-16T21:11:48+02:00'
+    assert capacity(store,ch,now=night)==2
