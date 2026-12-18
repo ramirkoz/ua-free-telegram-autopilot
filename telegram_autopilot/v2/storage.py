@@ -2426,7 +2426,8 @@ class V2Store:
                         first = retry_lane(rows[0])
                         rows = [item for item in rows if retry_lane(item) == first]
                     from .newsdesk_2427 import balance
-                    rows=balance(con,channel_id,rank_batch(rows))
+                    from .owner_selection_2428 import order as owner_order
+                    rows=balance(con,channel_id,owner_order(rank_batch(rows),channel_id))
                 row=rows[0] if rows else None
                 if row is None:
                     con.commit()

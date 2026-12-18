@@ -19,7 +19,7 @@ _FAMILIAR = {
     "GPT", "HTML", "HTTP", "HTTPS", "USB", "GPU", "CPU", "DNA",
     "RNA", "OLED", "GPS", "COVID", "UFO", "ISS", "USA", "USDT",
     "AMD", "NVIDIA", "ASUS", "INTEL", "ARM", "SSD", "RAM", "DDR",
-    "AMD", "NVIDIA", "ASUS", "INTEL", "ARM", "SSD", "RAM", "DDR",
+    "API", "BYD", "SSH", "FPS", "VRAM",
 }
 _SIMPLE_EXPLANATION = re.compile(
     r"^\s*(?:"
@@ -57,14 +57,20 @@ def science_plain_language_issue(text: str) -> str:
     explained = set()
     for match in _ACRONYM.finditer(body):
         acronym = match.group(1)
-        if acronym in _FAMILIAR or acronym in explained:
+        if acronym in _FAMILIAR or acronym in explained or acronym in {'II','III','IV','VII','VIII','XII','XIII'}:
             continue
         explanation = body[match.end():match.end() + 140]
         # Reader understands the role when a real Ukrainian description is
         # immediately before the acronym, not only in parentheses afterwards.
         preceding = body[max(0,match.start()-95):match.start()]
         before = bool(re.search(r"(?iu)\b(?:веб[ -]?сервер\w*|серверн\w*\s+програм\w*|систем\w*\s+керування\s+веб[ -]?сайт\w*|протокол\w*\s+передавання\s+даних)\s+(?:Microsoft\s+)?(?:\(\s*)?$", preceding))
-        if not before and not _SIMPLE_EXPLANATION.search(explanation):
+        # A descriptive Ukrainian expansion before parentheses, or an explicit
+        # product/model identifier, explains the role without a second acronym gloss.
+        parenthetical = bool(re.search(r'(?iu)\b(?:міністерств\w*|агентств\w*|управлінн\w*|адміністрац\w*|служб\w*|фермент\w*|дохід|доход\w*|показник\w*|систем\w*|технолог\w*|протокол\w*|регулятор\w*|випромінюван\w*)\s*(?:[а-яіїєґ’\-]{2,}\s+){0,6}\($',preceding)
+                             and re.match(r'(?:-\d+)?\)',explanation))
+        model_name = bool(re.search(r'(?iu)\b(?:модел\w*|набор\w*|набір|пристро\w*|перехоплювач\w*|систем\w*|фермент\w*)\s*$',preceding)
+                          and (re.match(r'-\d+\b',explanation) or re.match(r'\s+(?:\d+|[A-Z][a-z]+)\b',explanation)))
+        if not before and not parenthetical and not model_name and not _SIMPLE_EXPLANATION.search(explanation):
             return (
                 "SCIENCE_READER_ACRONYM: невідоме скорочення " + acronym +
                 " без пояснення зрозумілою мовою. Поясни його функцію "

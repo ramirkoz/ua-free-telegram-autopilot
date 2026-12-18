@@ -38,6 +38,14 @@ def compilation_reason(row):
     raw=field(row,"raw_text")
     lead=raw[:1800]
     nums={int(m.group(1)) for m in _HEADING.finditer(raw[:16000])}
+    # 2.4.28: explicit owner choice of a focused screen-culture recommendation
+    # theme. Only channels 1/2; not generic rankings or shopping.
+    if (field(row,"channel_id") in ("1","2")
+            and re.search(r"(?iu)\b(?:tv shows?|television series|films?|movies|серіал\w*|фільм\w*)\b",title)
+            and re.search(r"(?iu)\b(?:technology|artificial intelligence|sci-fi|science fiction|технолог\w*|штучн\w* інтелект\w*|науков\w* фантастик\w*)\b",title)
+            and not _SHOPPING.search(title+"\n"+lead)
+            and not re.search(r"(?iu)\b(?:gift|deals?|gadgets?|products?|books?|shopping|подарунк\w*|товар\w*|книг\w*|дайджест\w*)\b", title)):
+        return ""
     if _EXPLICIT.search(title):
         return REASON
     if _RANKED.search(title) and not _single_measured_study(title, raw, nums):
@@ -50,4 +58,4 @@ def compilation_reason(row):
 
 GUIDANCE = ("ЗАБОРОНА ДОБІРОК: не публікуй списки незалежних товарів, історій, рекомендацій, "
             "рейтингів, фото чи мемів; не перетворюй пункт добірки на новину. "
-            "Одна самостійна подія; перелік умов, доказів чи фактів однієї події допустимий.")
+            "Одна самостійна подія; перелік умов, доказів чи фактів однієї події допустимий. Для science/creative вузький виняток: тематична добірка фільмів чи серіалів саме про технології або наукову фантастику, без реклами і покупок; решта добірок заборонена.")
