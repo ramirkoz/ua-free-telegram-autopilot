@@ -173,7 +173,7 @@ def select_prompt(channel,article,source,*,owner_examples=None,hint=""):
     instructions='\n'.join((COMMON,
       'Визнач новизну й цінність, не жанр. reason_uk: чому подія варта уваги аудиторії, не просто незвичайна. Дата джерела ≠ дата події. Історія/річниця допустима з контекстом. Не дублюй факти. Лише JSON; evidence і lead_evidence: ID уривка E0001 або точна цитата source 12–320 символів, не меню. Не перекладай.',
       'JSON: decision publish|reject, reason_uk, reject_code (порожній при publish; off_topic|routine_pr|catalog|no_new_fact|thin_source|unsafe|other при reject). Publish: lead_fact_uk, lead_evidence, supporting_facts (0–5) і must_keep (0–8), масиви {fact_uk,evidence}; event_signature {actor,action,object,place,date} (actor/action/object обов’язкові; date точна YYYY-MM-DD або порожня); uncertainty_uk; media_intent none|image_ok|video_central. Reject: лише перші три поля.',
-      'Сумісні додаткові правила оператора (актуальна політика має пріоритет):',_unique_rules(channel.policy.rejection_rules,channel.policy.selection_rules,channel.policy.selector_extra_prompt), "АКТУАЛЬНА ПОЛІТИКА ВЛАСНИКА: "+lanes.get(role,''),POSITIVE.get(role,'')))
+      'Сумісні додаткові правила оператора (актуальна політика має пріоритет):',_unique_rules(channel.policy.rejection_rules,channel.policy.selection_rules,channel.policy.selector_extra_prompt), "ОСТАННЄ ОБОВ’ЯЗКОВЕ ПРАВИЛО ВЛАСНИКА 2.4.4 (актуальна редакція): "+lanes.get(role,''),POSITIVE.get(role,'')))
     if role=='regional':
         from .editorial import MONITORING_EVENT_TYPES
         instructions+='\n'+REGIONAL_GUIDANCE
@@ -287,7 +287,7 @@ def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     role=lane(channel) if channel is not None else ''
     policy={'regional':'Відхиляй оперативні статуси, не вимагай розважальності; підтверджені наслідки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
     rules=COMMON+'\n'+policy+('\nНезалежно звір POST із SOURCE, не лише BRIEF. Збережи дати, атрибуцію, умови, must_keep й невизначеність. '
-        'Ти контролер, не автор. Текст має звучати самостійним голосом редакції. За справді непридатної теми: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. За виправної подачі — fix. Не вимагай службових фактчек-застережень; збережи істотну невизначеність і конкретну атрибуцію. '
+        'Ти контролер, не автор. Текст має звучати самостійним голосом редакції. Не ремонтуй слабку тему. За справді непридатної теми: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. За виправної подачі — fix. Не вимагай службових фактчек-застережень; збережи істотну невизначеність і конкретну атрибуцію. '
         'JSON verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding}: усі булеві; '
         'reason_uk до 240 символів; issues (0–6) [{type,quote,replacement}]. '
         'type: ungrounded|missing_fact|lost_lead|calque|padding|wrong_number|other. '
