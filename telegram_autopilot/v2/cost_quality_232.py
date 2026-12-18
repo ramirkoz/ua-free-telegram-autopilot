@@ -97,6 +97,10 @@ def retry_instruction_2370(error: Exception) -> str:
         hint = 'supporting_facts та must_keep — обов’язкові JSON-масиви; [] якщо додаткових фактів немає. Кожен елемент має fact_uk і точний evidence ID або цитату. Не додавай непідтверджені факти.'
     elif 'brief24_field_reason_uk' in reason:
         hint = 'Поверни reason_uk як непорожній короткий український рядок з реальною причиною рішення, не пропускай поле. Повний JSON.'
+    elif 'review24_local_qa_unresolved' in reason:
+        hint = 'Чернетка не пройшла локальну перевірку. Поверни fix або reject, відповідний checks=false, непорожній issues із дослівним унікальним quote з POST і reason_uk. Для fix надай evidence із SOURCE та порожній replacement.'
+    elif 'review24_contradiction' in reason:
+        hint = 'Узгодь verdict з усіма п’ятьма checks, reason_uk та issues. Для fix/reject обов’язкові принаймні один false і непорожній issues з унікальним quote з POST. Лише повний JSON.'
     elif 'brief24_field_verdict' in reason or 'review24_' in reason:
         hint = 'Поверни повний JSON перевірки: verdict, checks з усіма п’ятьма булевими полями, reason_uk та issues. Не підмінюй оцінку теми перевіркою тексту. Для виправлення наведи точний уривок і джерельний доказ.'
     elif 'unterminated string' in reason or 'expecting value' in reason or 'expecting property name' in reason or 'expecting' in reason and 'delimiter' in reason:

@@ -279,6 +279,8 @@ CREATE TABLE IF NOT EXISTS jobs (
  error_detail TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(article_id,job_type)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_ready ON jobs(state,available_at,priority,id);
+CREATE INDEX IF NOT EXISTS idx_published_window_2426 ON articles(channel_id,published_at) WHERE stage='PUBLISHED';
+CREATE INDEX IF NOT EXISTS idx_jobs_window_2426 ON jobs(channel_id,state,updated_at,article_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_channel ON jobs(channel_id,state,priority,id);
 CREATE TABLE IF NOT EXISTS provider_health (
  provider TEXT PRIMARY KEY,state TEXT NOT NULL DEFAULT 'UNKNOWN',model TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '',consecutive_failures INTEGER NOT NULL DEFAULT 0,
@@ -452,6 +454,7 @@ class _ScopedTransaction(sqlite3.Connection):
 
 class V2Store:
     def __init__(self, path: str | Path):
+        self._claim_turn: dict[int, int] = {}
         self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True); self._init_lock = threading.Lock(); self.initialize()
 
     @contextmanager
@@ -2393,6 +2396,15 @@ class V2Store:
                     # Advisory priority only, not a publication entitlement.
                     regional_priority = "CASE WHEN c.channel_mode='monitoring' AND (a.title LIKE '%графік%відключен%' OR a.title LIKE '%Графік%відключен%' OR a.title LIKE '%наслідки%обстріл%' OR a.title LIKE '%Наслідки%атак%' OR a.title LIKE '%змінено%маршрут%' OR a.title LIKE '%змінено%рух%') THEN 0 ELSE 1 END"
                     ordering = regional_priority + " ASC," + ordering
+                # With an actual backlog, bound the share of media/QA retries.
+                # A free lane can borrow the other lane's turn. No eligibility,
+                # deadline, paid-attempt or delivery state is changed here.
+                mixed = channel_id in (1, 2, 3) and settings is not None and pending >= 4
+                turn = self._claim_turn.get(channel_id, 0)
+                if mixed:
+                    retry = ("(j.state='WAITING' AND j.error_code IN "
+                             "('MEDIA_PREWRITE','QUALITY_RETRY','TELEGRAM_VIDEO_PENDING'))")
+                    ordering = retry + (" DESC," if turn == 3 else " ASC,") + ordering
                 rank24 = bool(channel_id is not None and freshness_mode and con.execute(
                     "SELECT 1 FROM editorial_pipeline_24 p JOIN channels c ON c.id=p.channel_id WHERE p.channel_id=? AND p.mode='on' AND c.channel_mode='editorial'",(int(channel_id),)).fetchone())
                 rows=con.execute(
@@ -2407,7 +2419,14 @@ class V2Store:
                 ).fetchall()
                 if rank24 and rows:
                     from .editorial_rank_24 import rank_batch
-                    rows=rank_batch(rows)
+                    if mixed:
+                        def retry_lane(item):
+                            return item["state"] == "WAITING" and item["error_code"] in (
+                                "MEDIA_PREWRITE", "QUALITY_RETRY", "TELEGRAM_VIDEO_PENDING")
+                        first = retry_lane(rows[0])
+                        rows = [item for item in rows if retry_lane(item) == first]
+                    from .newsdesk_2427 import balance
+                    rows=balance(con,channel_id,rank_batch(rows))
                 row=rows[0] if rows else None
                 if row is None:
                     con.commit()
@@ -2417,6 +2436,8 @@ class V2Store:
                     (owner,until,stamp,int(row["id"])),
                 )
                 con.commit()
+                if mixed:
+                    self._claim_turn[channel_id] = (turn + 1) % 4
                 jid=int(row["id"])
             except Exception:
                 con.rollback()

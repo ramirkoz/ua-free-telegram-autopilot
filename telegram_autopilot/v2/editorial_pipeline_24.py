@@ -12,6 +12,7 @@ from .editorial_policy_245 import TIME_RULE, VOICE_RULE, POSITIVE, copy_issue
 from .editorial_policy_247 import CREATIVE_SELECTION, CREATIVE_REVIEW, COPY_GUIDANCE
 from .editorial_engine_248 import evidence_spans, numbered_source, resolve_evidence, owner_context, proofread_draft
 from .loghub import event
+from . import newsdesk_2427 as desk
 from .regional_context_2410 import REGIONAL_GUIDANCE, verified_community
 from .editorial_policy_2415 import REVISION as CREATIVE_REVISION, RULE as CREATIVE_RULE_2415, REVIEW_RULE as CREATIVE_REVIEW_2415, source_reason as creative_reason_2415
 
@@ -162,7 +163,7 @@ def _unique_rules(*blocks):
     return '\n'.join(out)
 
 
-def select_prompt(channel,article,source,*,owner_examples=None):
+def select_prompt(channel,article,source,*,owner_examples=None,hint=""):
     role=lane(channel)
     lanes={
       'science':SCIENCE_RULE,
@@ -181,6 +182,7 @@ def select_prompt(channel,article,source,*,owner_examples=None):
     data=dict(title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=numbered_source(source))
     if role=='regional' and (community:=verified_community(article)): data['verified_community']=community+' громада'
     if owner_examples: data['owner_examples']=owner_examples
+    instructions+=" "+desk.SELECT.get(role,"")+desk.advice(role,article)+hint
     return _block(instructions,**data)
 
 
@@ -188,7 +190,7 @@ def choose(engine,channel,article):
     from .editorial import EditorialOutcome
     from .domain import Decision
     from .editorial_policy_244 import source_reason
-    if reason := source_reason(lane(channel),article):
+    if reason := desk.issue(lane(channel),article) or source_reason(lane(channel),article):
         return EditorialOutcome(Decision.REJECT,reason=reason,fit_score=0)
     source=_bounded_source(article); aid=int(field(article,'id')); token=key(channel,article,'brief'); regional=lane(channel)=='regional'
     cached=get_receipt(engine.store,aid,'brief',token)
@@ -201,7 +203,7 @@ def choose(engine,channel,article):
     if cached is None:
         context,diag=owner_context(lane(channel),article,source)
         event('editorial','editorial engine 248 advisory',channel_id=channel.id,article_id=aid,**diag)
-        r=engine.gateway.run(select_prompt(channel,article,source,owner_examples=context),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
+        r=engine.gateway.run(select_prompt(channel,article,source,owner_examples=context,hint=desk.update_hint(engine.store,channel,article,source) if regional else ""),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
         brief=parse_brief(r.text,source,regional=regional); cached={'raw':r.text,'provider':r.provider,'model':r.model}
         if lane(channel)=='creative': cached['creative_revision']=CREATIVE_REVISION
         if lane(channel)=='science': cached['science_revision']=SCIENCE_REVISION
@@ -221,7 +223,7 @@ def brief_for(store,channel,article):
     return brief
 
 
-def writer_prompt(channel,article,source,brief,hard):
+def writer_prompt(channel,article,source,brief,hard,*,hint=""):
     rules='\n'.join((COMMON,'Напиши готову українську Telegram-новину. Перше речення — головний факт; далі розкрий підтверджений механізм, цікавий контекст та результат. Не реферуй, не дописуй воду, не переоцінюй тему. Для дизайну поясни незвичайну ідею, не перелічуй каталог характеристик. Збережи всі must_keep, істотні умови та невизначеність. Не вигадуй розшифрування скорочень. Не додавай футера.',
         'Жорсткий максимум '+str(hard)+' символів. Не скорочуй змістовну історію заради стислості і не добирай обсяг штучно. Поверни лише текст.',
         ('Спочатку місцева подія і наслідки, точна географія, час, адреси, маршрути, атрибуція. Одне завершене речення достатнє. ' if lane(channel)=='regional' else '')+'Сумісні правила стилю оператора: '+channel.policy.writing_rules+'\n'+channel.policy.style_rules+'\n'+channel.policy.writer_extra_prompt))
@@ -238,6 +240,7 @@ def writer_prompt(channel,article,source,brief,hard):
         rules += '\n'+REGIONAL_GUIDANCE
         if community:=verified_community(article): rules+='\nПідтверджена назва громади з реєстру джерел: '+community+' громада. Назви її у відповідному відмінку, не замінюй назву містом.'
     rules += '\n'+newsroom_writer(lane(channel),channel,article,hard)
+    rules+=" "+desk.WRITE.get(lane(channel),"")+desk.advice(lane(channel),article)+hint
     return _block(rules,title=str(field(article,'title')),source=source,source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),source_name=named)
 
 
@@ -288,10 +291,11 @@ def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
         'natural_ukrainian — грамотність; no_padding — без повторів. '
         'Для fix/reject quote — дослівний унікальний уривок POST до 1000 символів. '
         'Для fix replacement="", змістова правка потребує evidence — точну цитату SOURCE 12–320 символів; '
-        'для пропущеного факту вкажи найближче речення. Publish: усі true, issues=[]. Лише завершений JSON.')
+        'для пропущеного факту вкажи найближче речення. Publish: усі true, issues=[]. Для fix чи reject принаймні одна відповідна перевірка false та щонайменше один запис issues. Лише завершений JSON.')
     rules+='\n'+newsroom_review(role)
     if spelling and spelling.get('words'):
         rules+='\nЯкщо verdict=publish, додай spelling_ok: масив усіх точних слів з local_spelling.words, які після перевірки контексту справді нормативні або є коректними назвами/термінами. Якщо хоча б одне слово помилкове — fix, natural_ukrainian=false, issues із точною цитатою. Не підтверджуй помилку формально.'
+    rules+=" "+desk.CLEAN+" "+desk.REVIEW.get(role,"")+desk.advice(role,article)
     return _block(rules,source=source,title=str(field(article,'title')),source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),post=text,local_spelling=spelling or {'state':'NOT_CHECKED','words':[]})
 
 def checked_review_prompt(article,source,brief,text,channel):
@@ -316,7 +320,7 @@ def qa(channel,article,text):
     from .source_fact_integrity import non_overridable_quality_issues
     from .study_result_completeness_2347 import study_results_missing_2347
     from .terminal_text_guard_228 import incomplete_terminal_text_228
-    extra = [*copy_issues(text, str(field(article,'raw_text'))), creative_reason_2415(lane(channel),article,text), study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), copy_issue(article,text), regional_reason(article,text) if lane(channel)=='regional' else '']
+    extra = [desk.issue(lane(channel),article,text), *copy_issues(text, str(field(article,'raw_text'))), creative_reason_2415(lane(channel),article,text), study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), copy_issue(article,text), regional_reason(article,text) if lane(channel)=='regional' else '']
     if _is_editorial_prompt_echo(text): extra.append('PROMPT_ECHO')
     return (*tuple(x for x in extra if x),*non_overridable_quality_issues(channel,article,text),*prepublish_quality_issues(channel,article,text))
 
@@ -331,7 +335,7 @@ def write(engine,channel,article,selection,hard):
     # Existing paid drafts are retained, not regenerated; new deterministic QA applies.
     cached=get_receipt(store,aid,'draft',token)
     if cached is None:
-        r=engine.gateway.run(writer_prompt(channel,article,source,brief,hard),purpose='writer',max_output_tokens=1200,timeout_seconds=60)
+        r=engine.gateway.run(writer_prompt(channel,article,source,brief,hard,hint=desk.update_hint(store,channel,article,source) if lane(channel)=="regional" else ""),purpose='writer',max_output_tokens=1200,timeout_seconds=60)
         text=_rc111_prepare_candidate(channel,article,r.text,hard_max_chars=hard,min_chars=0,truncate=False)
         from .publication_markup_2347 import normalize_plaintext_markup_2347
         text=normalize_plaintext_markup_2347(text)
@@ -358,7 +362,7 @@ def write(engine,channel,article,selection,hard):
     rv=get_receipt(store,aid,'review',review_token)
     if rv is None:
         prompt,spelling_words=checked_review_prompt(article,source,brief,text,channel)
-        if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:240] for i in draft_issues[:4]))+'. Не повертай publish для невиправленої чернетки. Якщо тему можна зберегти, поверни fix з точним quote, порожнім replacement та evidence з SOURCE; не вигадуй факти.\n'+prompt
+        if draft_issues: prompt='Локальна перевірка виявила недоліки: '+str(tuple(str(i)[:240] for i in draft_issues[:4]))+'. Не повертай publish для невиправленої чернетки. У checks познач відповідний недолік як false, issues не може бути порожнім. Якщо тему можна зберегти, поверни fix з точним quote, порожнім replacement та evidence з SOURCE; не вигадуй факти.\n'+prompt
         def validate_review(raw):
             parsed=parse_review(raw,text,spelling_words=spelling_words)
             if draft_issues and parsed['verdict']=='publish':
@@ -519,6 +523,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     """One bounded review for pre-2.4.4 accepted editorial READY, not a new paid pipeline."""
     aid=int(field(article,'id'))
     token=key(channel,article,'accepted',text)
+    if issue:=desk.issue(lane(channel),article,text): return issue
     if issue:=science_reason_2420(lane(channel),article): return issue
     if issue:=creative_reason_2415(lane(channel),article,text): return issue
     accepted=get_receipt(store,aid,'accepted',token)
