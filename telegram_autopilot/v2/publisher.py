@@ -1561,6 +1561,26 @@ class Publisher:
         if prepare_failures and policy == "required":
             retryable = any(exc.retryable for _, exc in prepare_failures)
             detail = "; ".join(str(exc) for _, exc in prepare_failures[:3])
+            # Before any send, reuse durable tried-asset recovery rather than
+            # retry the same failed web media indefinitely. Preserve partial and
+            # uncertain deliveries and all mandatory-media policy.
+            if (channel.mode == ChannelMode.EDITORIAL and bundle.source_kind != "telegram"
+                    and not partial and not self.store.delivery_journal(article_id)):
+                classification, seconds, attempt = self._media_recovery_plan(article,bundle)
+                from .editorial_core_24 import field as selection_field
+                legacy_attempts = int(selection_field(article,'retry_count',0) or 0) if selection_field(article,'last_error_code') == 'MEDIA_DOWNLOAD_RETRY' else 0
+                from .media_recovery_2428 import permanent_required_media
+                permanent = permanent_required_media(retryable,classification,attempt,legacy_attempts,failure_codes)
+                if permanent:
+                    self.store.archive_permanent_missing_media(article_id,detail='2.4.28 bounded required media preparation: '+str(failure_codes))
+                else:
+                    self.store.publication_backoff(article_id,blocked_by=BlockedBy.MEDIA,
+                        error_code='MEDIA_DOWNLOAD_RETRY',detail='2.4.28 bounded required media preparation: '+str(failure_codes),
+                        retry_seconds=seconds)
+                outcome='MEDIA_DOWNLOAD_FAILED' if permanent else 'MEDIA_DOWNLOAD_RETRY'
+                event('media','required media preparation bounded 2428',level=30,channel_id=channel_id,
+                      article_id=article_id,attempt=attempt,legacy_attempts=legacy_attempts,permanent=permanent,codes=failure_codes)
+                return outcome
             retry_at = self.store.publication_backoff(
                 article_id, blocked_by=BlockedBy.MEDIA,
                 error_code="MEDIA_DOWNLOAD_RETRY" if retryable else "MEDIA_DOWNLOAD_FAILED",

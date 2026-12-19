@@ -455,7 +455,8 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
         return owner_reason
     if channel.mode == ChannelMode.EDITORIAL:
         from .editorial_policy_2390 import source_completeness_reason
-        if reason := source_completeness_reason(article): return reason
+        from .newsdesk_2429 import unresolved_teaser_reason
+        if reason := source_completeness_reason(article) or unresolved_teaser_reason(article): return reason
     from .editorial_hard_floor import fabricated_event_reason
     # Existing monitoring safety reasons (munition routes, rumor, source denial)
     # must retain their diagnostic priority. Semantic output issues are enforced
@@ -3174,7 +3175,8 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             try: heartbeat()
             except Exception: pass
         owner_reason = owner_source_reason_2368(channel, article)
-        if owner_reason:
+        from .newsdesk_2429 import recoverable_source_veto
+        if owner_reason and not recoverable_source_veto(channel,article,owner_reason):
             self.store.reject_editorial_article(article_id, owner_reason)
             return EditorialOutcome(Decision.REJECT, reason=owner_reason, fit_score=0)
         # 2.3.84: confirmed aggregate repeats need neither selector nor writer.
@@ -3258,14 +3260,16 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
             from .editorial_hard_floor import two_sentence_reason
             from .editorial_policy_2390 import thin_source
             thin_2390 = thin_source(article)
-            if two_sentence_reason(article) or thin_2390:
+            from .newsdesk_2429 import needs_completion
+            short_2429 = needs_completion(article)
+            if two_sentence_reason(article) or thin_2390 or short_2429:
                 from types import SimpleNamespace
                 from .commercial_fulltext_233 import enrich_exact_commercial_article_233
                 candidate = SimpleNamespace(
                     url=canonical, title=str(_v(article, "title", "") or ""),
                     raw_text=str(_v(article, "raw_text", "") or ""),
                 )
-                enriched, status = (enrich_exact_commercial_article_233(candidate, canonical, force=True) if thin_2390 else enrich_exact_commercial_article_233(candidate, canonical))
+                enriched, status = (enrich_exact_commercial_article_233(candidate, canonical, force=True) if thin_2390 or short_2429 else enrich_exact_commercial_article_233(candidate, canonical))
                 if status == "exact_publisher_fulltext_verified":
                     self.store.update_article(article_id, raw_text=enriched.raw_text)
                     article = self.store.get_article(article_id)
@@ -3276,7 +3280,8 @@ CHANNEL RULES: {p.writing_rules}\nSTYLE: {p.style_rules}\n{style_memory}\n{newsr
                 )
         if channel.mode == ChannelMode.EDITORIAL:
             from .editorial_policy_2390 import source_completeness_reason
-            if reason := source_completeness_reason(article):
+            from .newsdesk_2429 import unresolved_teaser_reason
+            if reason := source_completeness_reason(article) or unresolved_teaser_reason(article) or (owner_source_reason_2368(channel, article) if owner_reason else ''):
                 self.store.reject_editorial_article(article_id, reason)
                 return EditorialOutcome(Decision.REJECT, reason=reason, fit_score=0)
         selection = self.select(channel, article)
