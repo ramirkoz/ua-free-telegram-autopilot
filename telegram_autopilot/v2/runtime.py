@@ -495,7 +495,8 @@ class RuntimeEngine:
                 # admission, no guess about editorial value, no lease takeover.
                 from .editorial_owner_2368 import source_reason
                 reason = source_reason(channel, row)
-                if not reason:
+                from .newsdesk_2429 import recoverable_source_veto
+                if not reason or recoverable_source_veto(channel,row,reason):
                     continue
                 detail = reason[:2000]
                 job_error = "EDITORIAL_HARD_REJECT"
@@ -621,7 +622,8 @@ class RuntimeEngine:
             from .editorial_owner_2368 import source_reason as owner_source_reason_2368
             cfg_2368 = self.store.get_channel(channel_id)
             reason_2368 = owner_source_reason_2368(cfg_2368, article)
-            if reason_2368:
+            from .newsdesk_2429 import recoverable_source_veto
+            if reason_2368 and not recoverable_source_veto(cfg_2368,article,reason_2368):
                 self.store.reject_editorial_article(article_id, reason_2368)
                 state.processed += 1
                 self._job_activity(state, "rejected")

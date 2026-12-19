@@ -11,7 +11,8 @@ from .editorial_core_24 import field
 from .editorial_engine_248 import _norm, _vec
 from ..paths import tools_dir, _reject_reparse_chain
 
-REVISION='owner-selection-20261218-v1'
+REVISION='owner-selection-20261219-v1'
+LEGACY_REVISION='owner-selection-20261218-v1'
 ROLES={'science':1,'creative':2}
 MAX_ASSET=250_000
 
@@ -20,7 +21,7 @@ def read_asset(path, mtime_ns, size):
     if not 0<size<=MAX_ASSET: raise ValueError('OWNER_SELECTION_SIZE')
     raw=Path(path).read_bytes()
     data=json.loads(raw)
-    if data.get('revision')!=REVISION or set(data.get('channels',{}))!={'1','2'}:
+    if data.get('revision') not in (REVISION,LEGACY_REVISION) or set(data.get('channels',{}))!={'1','2'}:
         raise ValueError('OWNER_SELECTION_SCHEMA')
     result={}
     for key,rows in data['channels'].items():
@@ -37,12 +38,14 @@ def read_asset(path, mtime_ns, size):
     return result,hashlib.sha256(raw).hexdigest()
 
 def load_asset():
-    try:
-        p=tools_dir()/'EditorialEngine'/'owner_selection_2428.json'
-        _reject_reparse_chain(p);st=p.stat()
-        return read_asset(str(p),st.st_mtime_ns,st.st_size)
-    except (OSError,ValueError,KeyError,TypeError,RuntimeError,AttributeError,OverflowError):
-        return {},''
+    for name in ('owner_selection_2429.json','owner_selection_2428.json'):
+        try:
+            p=tools_dir()/'EditorialEngine'/name
+            _reject_reparse_chain(p);st=p.stat()
+            return read_asset(str(p),st.st_mtime_ns,st.st_size)
+        except (OSError,ValueError,KeyError,TypeError,RuntimeError,AttributeError,OverflowError):
+            continue
+    return {},''
 
 def match(asset, channel_id, title):
     row=asset.get(int(channel_id))
@@ -72,7 +75,7 @@ def context(role,article):
     asset,sha=load_asset()
     samples,score=match(asset,ROLES[role],field(article,'title'))
     if not sha:return {},{'state':'UNAVAILABLE'}
-    return ({'examples':samples,'meaning':'Оцінки власника 18.12; Так = тема допустима, не автоматична публікація. Схожість не доказ факту, дати чи дозволу.'} if samples else {},
+    return ({'examples':samples,'meaning':'Оцінки власника 18–19.12; Так = тема допустима, не автоматична публікація. Схожість не доказ факту, дати чи дозволу.'} if samples else {},
             {'state':'ADVISORY_ONLY','sha256':sha,'example_count':len(samples),'rank_signal':round(score,3)})
 
 def order(rows,channel_id):

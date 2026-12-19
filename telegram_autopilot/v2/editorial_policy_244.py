@@ -67,7 +67,9 @@ def source_reason(role, article):
     if reason := owner_2415(role, article): return reason
     from .editorial_policy_247 import source_reason as owner_247
     if reason := owner_247(role, article): return reason
-    if role=='regional': return regional_reason(article)
+    if role=='regional':
+        from .newsdesk_2429 import source_issue
+        return regional_reason(article) or source_issue(role,article)
     title=str(field(article,'title'))
     # Concrete observed false positives, not publisher- or genre-wide exclusions.
     if role=='creative' and re.search(r'(?iu)journalist.{0,40}joke.{0,100}predicting the future.{0,100}(?:backfired|science reporting)',title):

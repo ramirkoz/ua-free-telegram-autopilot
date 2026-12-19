@@ -13,6 +13,7 @@ from .editorial_policy_247 import CREATIVE_SELECTION, CREATIVE_REVIEW, COPY_GUID
 from .editorial_engine_248 import evidence_spans, numbered_source, resolve_evidence, owner_context, proofread_draft
 from .loghub import event
 from . import newsdesk_2427 as desk
+from . import newsdesk_2429 as desk29
 from . import owner_selection_2428 as calibration
 from .regional_context_2410 import REGIONAL_GUIDANCE, verified_community
 from .editorial_policy_2415 import REVISION as CREATIVE_REVISION, RULE as CREATIVE_RULE_2415, REVIEW_RULE as CREATIVE_REVIEW_2415, source_reason as creative_reason_2415
@@ -164,14 +165,14 @@ def _unique_rules(*blocks):
     return '\n'.join(out)
 
 
-def select_prompt(channel,article,source,*,owner_examples=None,hint=""):
+def select_prompt(channel,article,source,*,owner_examples=None,hint="",recent_local_posts=None):
     role=lane(channel)
     lanes={
       'science':SCIENCE_RULE,
       'creative':CREATIVE_SELECTION+' '+CREATIVE_RULE_2415,
       'regional':'ГРОМАДИ: підтверджені наслідки, завершені події, рішення, довготривалі зміни, завчасні культурні анонси, цікаві місцеві історії. REJECT усі миттєві статуси: тривога, рух загроз, перші вибухи, затори, реверс, перекриття, відновлення руху, короткі відключення, щоденні графіки, протокол без результату, дайджест, повтор без нового факту.'}
     instructions='\n'.join((COMMON,
-      'Визнач новизну й цінність, не жанр. reason_uk: чому подія варта уваги аудиторії, не просто незвичайна. Дата джерела ≠ дата події. Історія/річниця допустима з контекстом. Не дублюй факти. Лише JSON; evidence і lead_evidence: ID уривка E0001 або точна цитата source 12–320 символів, не меню. Не перекладай.',
+      'Оціни новизну й цінність для аудиторії, не жанр. Дата джерела ≠ дата події; історія/річниця допустима з контекстом. Не дублюй факти. evidence і lead_evidence: ID E0001 або точна цитата SOURCE 12–320 символів, не меню; не перекладай.',
       'JSON: decision publish|reject, reason_uk, reject_code (порожній при publish; off_topic|routine_pr|catalog|no_new_fact|thin_source|unsafe|other при reject). Publish: lead_fact_uk, lead_evidence, supporting_facts (0–5) і must_keep (0–8), масиви {fact_uk,evidence}; event_signature {actor,action,object,place,date} (actor/action/object обов’язкові; date точна YYYY-MM-DD або порожня); uncertainty_uk; media_intent none|image_ok|video_central. Reject: лише перші три поля.',
       'Сумісні додаткові правила оператора (актуальна політика має пріоритет):',_unique_rules(channel.policy.rejection_rules,channel.policy.selection_rules,channel.policy.selector_extra_prompt), "ОСТАННЄ ОБОВ’ЯЗКОВЕ ПРАВИЛО ВЛАСНИКА 2.4.4 (актуальна редакція): "+lanes.get(role,''),POSITIVE.get(role,'')))
     if role=='regional':
@@ -183,7 +184,10 @@ def select_prompt(channel,article,source,*,owner_examples=None,hint=""):
     data=dict(title=str(field(article,'title')),date=str(field(article,'source_published_at')),source=numbered_source(source))
     if role=='regional' and (community:=verified_community(article)): data['verified_community']=community+' громада'
     if owner_examples: data['owner_examples']=owner_examples
-    instructions+=" "+desk.SELECT.get(role,"")+desk.advice(role,article)+hint
+    if role=='regional' and recent_local_posts:
+        data['recent_local_posts']=recent_local_posts
+        instructions += "\nRECENT_LOCAL_POSTS — лише контекст для повторів, не SOURCE і не докази фактів. Не дублюй без суттєвої нової інформації; не об’єднуй різні події."
+    instructions+=" "+desk.SELECT.get(role,"")+desk.advice(role,article)+hint+" "+desk29.SELECT.get(role,"")
     return _block(instructions,**data)
 
 
@@ -207,7 +211,7 @@ def choose(engine,channel,article):
         if latest: context=latest
         if cal_diag:event('editorial','owner selection 2428 advisory',channel_id=channel.id,article_id=aid,**cal_diag)
         event('editorial','editorial engine 248 advisory',channel_id=channel.id,article_id=aid,**diag)
-        r=engine.gateway.run(select_prompt(channel,article,source,owner_examples=context,hint=desk.update_hint(engine.store,channel,article,source) if regional else ""),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
+        r=engine.gateway.run(select_prompt(channel,article,source,owner_examples=context,hint=desk.update_hint(engine.store,channel,article,source) if regional else "",recent_local_posts=desk29.recent_context(engine.store,channel,article) if regional else None),validator=lambda raw:parse_brief(raw,source,regional=regional),purpose='monitoring_selector' if regional else 'editorial_selector',max_output_tokens=1800,json_mode=True,timeout_seconds=45,wire_contract="story_brief_24")
         brief=parse_brief(r.text,source,regional=regional); cached={'raw':r.text,'provider':r.provider,'model':r.model}
         if lane(channel)=='creative': cached['creative_revision']=CREATIVE_REVISION
         if lane(channel)=='science': cached['science_revision']=SCIENCE_REVISION
@@ -228,13 +232,13 @@ def brief_for(store,channel,article):
 
 
 def writer_prompt(channel,article,source,brief,hard,*,hint=""):
-    rules='\n'.join((COMMON,'Напиши готову українську Telegram-новину. Перше речення — головний факт; далі розкрий підтверджений механізм, цікавий контекст та результат. Не реферуй, не дописуй воду, не переоцінюй тему. Для дизайну поясни незвичайну ідею, не перелічуй каталог характеристик. Збережи всі must_keep, істотні умови та невизначеність. Не вигадуй розшифрування скорочень. Не додавай футера.',
-        'Жорсткий максимум '+str(hard)+' символів. Не скорочуй змістовну історію заради стислості і не добирай обсяг штучно. Поверни лише текст.',
+    rules='\n'.join((COMMON,'Напиши українську Telegram-новину. Розкрий механізм, контекст і результат; для дизайну — оригінальну ідею, не каталог. Збережи must_keep; не вигадуй розшифрування скорочень. Без футера.',
+        'Жорсткий максимум '+str(hard)+' символів. Поверни лише текст.',
         ('Спочатку місцева подія і наслідки, точна географія, час, адреси, маршрути, атрибуція. Одне завершене речення достатнє. ' if lane(channel)=='regional' else '')+'Сумісні правила стилю оператора: '+channel.policy.writing_rules+'\n'+channel.policy.style_rules+'\n'+channel.policy.writer_extra_prompt))
     from .source_attribution import source_body_context_name
     named=source_body_context_name(channel,article)
     if named: rules+='\nНазви підтверджене джерело в тілі відповідно до налаштувань каналу.'
-    rules += "\nПиши голосом редакції без «за матеріалом» і штучних гачків «Незвичне тут». Збережи конкретну атрибуцію, важливі обмеження, цифри, імена. Розрізняй дату події й публікації, стару подію не подавай як нову; річницю назви першою, з числом і датою. Не вигадуй дату. Не перетворюй чутку або прогноз на факт."
+    rules += "\nГолос редакції без «за матеріалом» і «Незвичне тут». Дата події ≠ дата публікації; річницю назви першою, з числом і датою. Стару подію не подавай як нову."
     rules += '\n'+COPY_GUIDANCE+'\n'+WRITING_RULE
     if lane(channel)=='science':
         rules += '\nCTRL+UA: постав підтверджений факт, практичну зміну чи науковий результат у перше речення. Не вигадуй застосування.'
@@ -244,7 +248,7 @@ def writer_prompt(channel,article,source,brief,hard,*,hint=""):
         rules += '\n'+REGIONAL_GUIDANCE
         if community:=verified_community(article): rules+='\nПідтверджена назва громади з реєстру джерел: '+community+' громада. Назви її у відповідному відмінку, не замінюй назву містом.'
     rules += '\n'+newsroom_writer(lane(channel),channel,article,hard)
-    rules+=" "+desk.WRITE.get(lane(channel),"")+desk.advice(lane(channel),article)+hint
+    rules+=" "+desk.WRITE.get(lane(channel),"")+desk.advice(lane(channel),article)+hint+" "+desk29.WRITE
     return _block(rules,title=str(field(article,'title')),source=source,source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),source_name=named)
 
 
@@ -300,6 +304,7 @@ def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     if spelling and spelling.get('words'):
         rules+='\nЯкщо verdict=publish, додай spelling_ok: масив усіх точних слів з local_spelling.words, які після перевірки контексту справді нормативні або є коректними назвами/термінами. Якщо хоча б одне слово помилкове — fix, natural_ukrainian=false, issues із точною цитатою. Не підтверджуй помилку формально.'
     rules+=" "+desk.CLEAN+" "+desk.REVIEW.get(role,"")+desk.advice(role,article)
+    if role: rules+=" "+desk29.REVIEW+" "+desk29.SELECT.get(role,"")
     return _block(rules,source=source,title=str(field(article,'title')),source_published_at=str(field(article,'source_published_at')),brief=asdict(brief),post=text,local_spelling=spelling or {'state':'NOT_CHECKED','words':[]})
 
 def checked_review_prompt(article,source,brief,text,channel):
@@ -324,7 +329,7 @@ def qa(channel,article,text):
     from .source_fact_integrity import non_overridable_quality_issues
     from .study_result_completeness_2347 import study_results_missing_2347
     from .terminal_text_guard_228 import incomplete_terminal_text_228
-    extra = [desk.issue(lane(channel),article,text), *copy_issues(text, str(field(article,'raw_text'))), creative_reason_2415(lane(channel),article,text), study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), copy_issue(article,text), regional_reason(article,text) if lane(channel)=='regional' else '']
+    extra = [desk.issue(lane(channel),article,text), desk29.copy_issue(lane(channel),article,text), *copy_issues(text, str(field(article,'raw_text'))), creative_reason_2415(lane(channel),article,text), study_results_missing_2347(article,text) if lane(channel)!='regional' else '', incomplete_terminal_text_228(text), voice_issue(text), copy_issue(article,text), regional_reason(article,text) if lane(channel)=='regional' else '']
     if _is_editorial_prompt_echo(text): extra.append('PROMPT_ECHO')
     return (*tuple(x for x in extra if x),*non_overridable_quality_issues(channel,article,text),*prepublish_quality_issues(channel,article,text))
 
@@ -530,7 +535,7 @@ def revalidate_ready_244(store, gateway, channel, article, text):
     """One bounded review for pre-2.4.4 accepted editorial READY, not a new paid pipeline."""
     aid=int(field(article,'id'))
     token=key(channel,article,'accepted',text)
-    if issue:=desk.issue(lane(channel),article,text): return issue
+    if issue:=desk.issue(lane(channel),article,text) or desk29.copy_issue(lane(channel),article,text): return issue
     if issue:=science_reason_2420(lane(channel),article): return issue
     if issue:=creative_reason_2415(lane(channel),article,text): return issue
     accepted=get_receipt(store,aid,'accepted',token)

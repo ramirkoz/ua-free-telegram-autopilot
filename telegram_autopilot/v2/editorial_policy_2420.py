@@ -9,7 +9,7 @@ import re
 from urllib.parse import urlsplit
 from .editorial_core_24 import field
 
-REVISION = 'ctrl-owner-scope-2428-v1'
+REVISION = 'science-owner-scope-2429-v1'
 RULE = (
     'CTRL+UA, актуальний вибір власника 2.4.28: технології без шуму. Допустимі ШІ, продукти та інженерія, '
     'кібербезпека й витоки, наука (також медицина, природа, археологія), космос, енергетика, '
@@ -29,10 +29,12 @@ LEGACY_REVIEW_RULE = _REVIEW_TOPIC + ' Без самостійної цінно�
 
 # Owner-rejected #2589 and #2591. URL host AND path bound; not a source ban.
 _EXACT = {
+    ('hackaday.com', '/2026/12/18/trilithon-magi-cluster-is-the-adoration-of-the-raspberry'): 'SCIENCE_OWNER_REJECTED_HOBBY_CLUSTER_2429',
     ('newatlas.com', '/biology/world-oldest-wild-bird-wisdom'): 'SCIENCE_OWNER_REJECTED_ANIMAL_MILESTONE_2420',
     ('bgr.com', '/2341530/ssd-usable-capacity-vs-total-differences-explained'): 'SCIENCE_OWNER_REJECTED_EVERGREEN_SSD_2420',
 }
 _TITLES = {
+    'trilithon magi cluster is the adoration of the raspberry': 'SCIENCE_OWNER_REJECTED_HOBBY_CLUSTER_2429',
     'world s oldest wild bird and prolific mother is back on the nest at age 75': 'SCIENCE_OWNER_REJECTED_ANIMAL_MILESTONE_2420',
     'your ssd will always have a lower capacity then you paid for here s why': 'SCIENCE_OWNER_REJECTED_EVERGREEN_SSD_2420',
     'your ssd will always have a lower capacity than you paid for here s why': 'SCIENCE_OWNER_REJECTED_EVERGREEN_SSD_2420',

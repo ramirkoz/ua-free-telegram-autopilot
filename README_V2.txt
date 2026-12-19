@@ -1,4 +1,4 @@
-UA FREE Telegram Autopilot V2 2.4.28 — Owner editorial calibration
+UA FREE Telegram Autopilot V2 2.4.29 — Source-grounded short copy and local relevance
 Зупиніть попередню програму. Розпакуйте в нову папку, перенесіть Data і Tools, збережіть резервну копію.
 MediaEngine, встановлений у 2.4.6, повторно не завантажуйте. Лише якщо його немає, запустіть Tools\MediaEngine\Install.cmd.
 Запустіть UA_FREE_Telegram_Autopilot.exe.
@@ -8,3 +8,5 @@ Data\telegram_autopilot_v2.sqlite3 — база; Data\logs\v2 — логи.
 Якщо BrowserEngine ще не встановлено, один раз запустіть Tools\MediaEngine\Install_Browser.cmd за зупиненої програми (Playwright, наявний Microsoft Edge). Встановлені MediaEngine, BrowserEngine і LanguageTool повторно не завантажуйте.
 
 2.4.28: приватний файл Tools\EditorialEngine\owner_selection_2428.json містить оцінки тем власником; не замінюйте його старою Tools. Без файлу працюють оновлені редакційні правила. Оцінки не замінюють фактчек, дедуплікацію й вимоги до медіа.
+
+2.4.29: зберігайте Tools\EditorialEngine\owner_selection_2429.json; попередній файл лише резервний.

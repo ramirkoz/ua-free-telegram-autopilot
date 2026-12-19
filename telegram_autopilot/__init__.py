@@ -1,3 +1,3 @@
 """UA FREE Telegram Autopilot."""
 
-__version__ = "2.4.28"
+__version__ = "2.4.29"
