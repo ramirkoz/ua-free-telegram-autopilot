@@ -451,7 +451,11 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
     is source sufficiency: no rewriter can manufacture missing event context.
     """
     owner_reason = owner_source_reason_2368(channel, article)
-    if owner_reason:
+    # The newly broadened final-facts gate must not replace more precise
+    # existing security/announcement diagnostics. Apply it if no older veto
+    # applies, never convert a reject into acceptance.
+    deferred_final_facts = owner_reason if owner_reason and owner_reason.endswith("_2430") else ""
+    if owner_reason and not deferred_final_facts:
         return owner_reason
     if channel.mode == ChannelMode.EDITORIAL:
         from .editorial_policy_2390 import source_completeness_reason
@@ -688,6 +692,9 @@ def hard_editorial_reject(channel: ChannelConfig, article: Any, text: str = "") 
     postfactum = _postfactum_security_policy(channel, article)
     if postfactum:
         return postfactum
+    if channel.id == 3:
+        from .regional_final_facts_2430 import source_reason as final_facts_2430
+        return deferred_final_facts or final_facts_2430(article, text)
     return ""
 
 
