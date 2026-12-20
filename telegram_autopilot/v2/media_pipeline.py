@@ -192,8 +192,8 @@ def build_publication_media_bundle(
 ) -> MediaBundle:
     """Build the validated publication media set.
 
-    Editorial publication selects one validated source-owned lead by default.
-    Explicit before/after comparisons may retain two independently labelled images.
+    Editorial publication preserves source-owned galleries and relevant video in
+    the same bounded captioned album. Otherwise retain the validated lead.
     Monitoring channels retain their existing source media behavior.
     """
     raw = build_media_bundle(article)
@@ -205,9 +205,10 @@ def build_publication_media_bundle(
     video_link = ""
     gallery_detected = bool(raw.gallery_detected)
     gallery_items_found = int(raw.gallery_items_found or 0)
-    from ..visual_story_2422 import essential_gallery, gallery_selection, selected_gallery
+    from ..visual_story_2422 import essential_gallery, gallery_selection, legacy_gallery_selection, selected_gallery
+    masspop = bool(prefer_provenance and getattr(channel,"id",None) in (1,2) and raw.source_kind != "telegram")
     gallery_required = bool(prefer_provenance and raw.source_kind != "telegram" and essential_gallery(article) and not raw.central_source_video)
-    gallery_mode = bool(prefer_provenance and raw.source_kind != "telegram" and gallery_selection(article,raw) and not raw.central_source_video)
+    gallery_mode = bool(prefer_provenance and raw.source_kind != "telegram" and (gallery_selection(article,raw) if masspop else (legacy_gallery_selection(article,raw) and not raw.central_source_video)))
     video_embed_count = int(raw.video_embed_count or 0)
     validation_error = ""
     drop_reasons: tuple[tuple[str, int], ...] = ()
@@ -297,7 +298,40 @@ def build_publication_media_bundle(
         lead = choose_editorial_media(candidates,
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
-        if gallery_mode and (gallery_required or not any(x.kind == 'video' for x in lead)):
+        if masspop and gallery_mode:
+            images = selected_gallery(candidates, proof_keys, essential=gallery_required)
+            gallery_items_found = max(gallery_items_found, len(images))
+            # Only independently proven, story-relevant prepared video can
+            # accompany the gallery. No promotion of secondary recommendations.
+            from ..source_media_2357 import video_has_story_proof
+            title = str(_v(article, "title", "") or "")
+            source = str(_v(article, "raw_text", "") or "")
+            videos = [x for x in candidates if x.kind == "video" and
+                      video_has_story_proof(x,title,source)]
+            # Existing player integrity and downloader are still mandatory.
+            # A primary scoped embed is added without dropping photographs.
+            from ..video_links import canonical_video_url
+            player = getattr(prepared, 'primary_video', None)
+            if not videos and player is not None and player.kind == 'iframe':
+                player_url = canonical_video_url(player.url)
+                if player_url and player_url == canonical_video_url(video_link) and ("video",player_url) in proof_keys:
+                    videos = [MediaItem('video', player_url)]
+            # Preserve the existing single-album cap; reserve a central video
+            # slot even if its exact source must be recovered later.
+            reserved = max(int(raw.central_source_video), min(len(videos), 8 if len(images)>=2 else 9))
+            slots = 10 - reserved
+            gallery_required = gallery_required or len(images)>=2
+            if gallery_required or videos:
+                candidates = videos[:reserved] + images[:slots]
+                gallery_detected = bool(images or gallery_required)
+                omitted = max(0,len(images)-slots)+max(0,len(videos)-reserved)
+                if omitted:
+                    counts = dict(drop_reasons)
+                    counts["single_captioned_album_limit_2430"] = omitted
+                    drop_reasons = tuple(sorted(counts.items()))
+            else:
+                candidates = lead
+        elif gallery_mode and (gallery_required or not any(x.kind == 'video' for x in lead)):
             images = selected_gallery(candidates, proof_keys, essential=gallery_required)
             gallery_items_found = max(gallery_items_found, len(images), sum(x.kind=="image" for x in raw.items) if gallery_required else 0)
             if gallery_required or len(images)>=2:
@@ -308,12 +342,12 @@ def build_publication_media_bundle(
         else:
             candidates = lead
             if any(x.kind=='video' for x in lead): gallery_required=False
-        if any(x.kind == "video" for x in candidates) and validated_images:
+        if any(x.kind == "video" for x in candidates) and validated_images and not gallery_required:
             photo = choose_editorial_media(validated_images, str(_v(article, "title", "")), str(_v(article, "raw_text", "")))
             fallback_items = tuple(MediaItem(x.kind, x.url) for x in photo[:1])
         if original_candidate_count > len(candidates):
             counts = dict(drop_reasons)
-            counts["single_lead_selection_2357"] = original_candidate_count - len(candidates)
+            counts["source_media_selection_2430" if masspop else "single_lead_selection_2357"] = original_candidate_count - len(candidates)
             drop_reasons = tuple(sorted(counts.items()))
         if gallery_required:
             video_link = ""
@@ -367,7 +401,7 @@ def build_publication_media_bundle(
         video_links=(video_link,) if video_link else (),
         gallery_detected=gallery_detected,
         gallery_items_found=gallery_items_found,
-        gallery_items_kept=len(chosen) if gallery_detected else 0,
+        gallery_items_kept=sum(x.kind=="image" for x in chosen) if gallery_detected else 0,
         video_embed_count=video_embed_count,
         web_media_source=raw.web_media_source,
         extracted_media_count=raw.count,

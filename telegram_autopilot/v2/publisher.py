@@ -360,11 +360,15 @@ class Publisher:
             # Only accepted source-bound video links, or actual validated video.
             # Keep original media selection unless a validated direct video exists.
             if any(x.kind=="video" for x in recovered.items) and not recovered.media_validation_error:
+                if getattr(bundle,"gallery_required_2422",False):
+                    from ..visual_story_2422 import gallery_incomplete
+                    if gallery_incomplete(bundle,recovered.items):
+                        return bundle
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="direct_video")
                 # Do not carry forward a legacy link or photo whose original
                 # provenance was not established by the refreshed article.
                 return recovered
-            if recovered.video_link and not recovered.media_validation_error:
+            if recovered.video_link and not recovered.media_validation_error and not getattr(bundle,"gallery_required_2422",False):
                 event("media","2374 exact-page video recovered",article_id=int(article["id"]),mode="verified_link")
                 return replace(recovered,video_embed_count=recovered.video_embed_count)
         except Exception as exc:
@@ -397,6 +401,14 @@ class Publisher:
                 recovered=build_publication_media_bundle(channel,copy,excluded_urls=excluded_urls)
                 if not recovered.media_validation_error and recovered.items==(MediaItem('video',player),):
                     event("media","249 exact-page browser player recovered",article_id=int(article["id"]),mode="playwright")
+                    if getattr(bundle,"gallery_required_2422",False):
+                        if bundle.count>=10:return bundle
+                        # Browser exact-player proof joins original independently
+                        # validated gallery evidence, not an unproven poster.
+                        return replace(bundle,items=recovered.items+bundle.items,
+                            provenance=tuple(dict.fromkeys(bundle.provenance+recovered.provenance)),
+                            declared_media_count=bundle.count+1,source_media_count=bundle.count+1,
+                            central_source_video=True,video_embed_count=max(1,bundle.video_embed_count))
                     return replace(recovered,video_embed_count=1)
             except Exception as exc:
                 event("media","249 browser recovery failed",level=30,article_id=int(article["id"]),detail=type(exc).__name__)
@@ -1301,7 +1313,7 @@ class Publisher:
             and (headline_video or intent24 is True or bundle.central_source_video or central_video_signal(str(article["title"] or ""), str(article["raw_text"] or ""))))
         if central_video_required_2387 and not any(x.kind == "video" for x in bundle.items):
             return self._central_video_backoff_2387(article, bundle, channel_id)
-        if not partial and not central_video_required_2387 and gallery_incomplete(bundle):
+        if not partial and gallery_incomplete(bundle):
             return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_INCOMPLETE_2422")
         if policy == "required" and not bundle.count:
             classification, retry_seconds, media_attempt = self._media_recovery_plan(article, bundle, video_expected=_video_expected(article))
@@ -1542,7 +1554,7 @@ class Publisher:
         if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
 
-        if not partial and not central_video_required_2387 and gallery_incomplete(bundle,prepared):
+        if not partial and gallery_incomplete(bundle,prepared):
             return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_DOWNLOAD_2422")
 
         # Preserve source-owned media also when preferred/optional downloads fail.
@@ -1704,7 +1716,7 @@ class Publisher:
 
         if central_video_required_2387 and not any(x.kind == "video" for x in prepared):
             return self._central_video_backoff_2387(article, bundle, channel_id)
-        if not partial and not central_video_required_2387 and gallery_incomplete(bundle,prepared):
+        if not partial and gallery_incomplete(bundle,prepared):
             return self._gallery_backoff_2422(article,bundle,channel_id,"MEDIA_GALLERY_RECURRENT_2422")
         delivery_count = len(prepared)
         delivery = self.store.telegram_delivery_state(article_id)

@@ -18,8 +18,11 @@ def essential_gallery(article):
     return bool((_PHOTO.search(title) and _COLLECTION.search(title)) or (_EXPLICIT.search(title)) or (_VISUAL.search(title) and _EXPLICIT.search(raw)))
 
 def gallery_selection(article,raw):
-    # Preserve optional galleries only when explicit source layout + visual story.
-    # Never infer that a collection of ordinary news images is a gallery.
+    # Source layout, not topic, admits a gallery. Each asset still needs exact
+    # page ownership and the existing independent relevance/recurrence filters.
+    return essential_gallery(article) or bool(raw.gallery_detected and raw.gallery_items_found>=2)
+
+def legacy_gallery_selection(article,raw):
     return essential_gallery(article) or bool(raw.gallery_detected and raw.gallery_items_found>=2 and _VISUAL.search(field(article,'title')))
 
 def selected_gallery(candidates, proof_keys, *, essential=False):

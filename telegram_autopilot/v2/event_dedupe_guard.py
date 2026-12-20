@@ -1194,6 +1194,12 @@ class SemanticGuardedPublisher(_BaseSemanticGuardedPublisher):
                     return veto_2375
                 from .monitoring_live_now import live_now_exclusion
                 veto = live_now_exclusion(channel, article)
+                if veto and veto.endswith("_2430"):
+                    # No new veto of irreversible or uncertain delivery.
+                    journal = self.store.delivery_journal(article_id)
+                    protected = str(journal.get("state") or "") in {"SENDING","UNKNOWN","ACKNOWLEDGED","COMMITTED"} or bool((self.store.telegram_delivery_state(article_id) or {}).get("media_message_ids"))
+                    if protected:
+                        veto = live_now_exclusion(channel, article, include_final_facts=False)
                 if veto:
                     self.store.reject_editorial_article(article_id, "MONITORING_PREPUBLISH_VETO: " + veto)
                     event("editorial", "monitoring final source veto",

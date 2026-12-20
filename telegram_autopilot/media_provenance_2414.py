@@ -253,7 +253,12 @@ def filter_bundle(bundle,excluded=()):
         # A unique independently scoped original player/direct video can rescue
         # an old lexical selection miss. External provider identity gate still runs.
         candidates=tuple(dict.fromkeys(u for k,u,p in bundle.provenance if k=="video" and p in {"ARTICLE_HTML5","ARTICLE_PLAYER","ARTICLE_SCHEMA_VIDEO","RSS_ITEM_VIDEO","BROWSER_EXACT_PLAYER"} and ok(k,u)))
-        if len(candidates)==1:items=(MediaItem("video",candidates[0]),);fallback=()
+        if len(candidates)==1:
+            video=MediaItem("video",candidates[0])
+            if getattr(bundle,"gallery_required_2422",False):
+                # Reserved space for the central video, never replace a gallery.
+                if len(items)<10: items=(video,)+items;fallback=()
+            else: items=(video,);fallback=()
     reasons=dict(bundle.drop_reasons)
     rejected=sum(not ok(i.kind,i.url) for i in bundle.items)
     if rejected:reasons["unproven_asset_2414"]=rejected

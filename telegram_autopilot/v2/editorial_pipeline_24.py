@@ -170,7 +170,7 @@ def select_prompt(channel,article,source,*,owner_examples=None,hint="",recent_lo
     lanes={
       'science':SCIENCE_RULE,
       'creative':CREATIVE_SELECTION+' '+CREATIVE_RULE_2415,
-      'regional':'ГРОМАДИ: підтверджені наслідки, завершені події, рішення, довготривалі зміни, завчасні культурні анонси, цікаві місцеві історії. REJECT усі миттєві статуси: тривога, рух загроз, перші вибухи, затори, реверс, перекриття, відновлення руху, короткі відключення, щоденні графіки, протокол без результату, дайджест, повтор без нового факту.'}
+      'regional':'ГРОМАДИ: підтверджені наслідки, завершені події, рішення, довготривалі зміни, цікаві місцеві історії. Тільки підсумковий фактаж: не анонси, запрошення, онлайн-заходи. REJECT усі миттєві статуси: тривога, рух загроз, перші вибухи, затори, реверс, перекриття, відновлення руху, короткі відключення, щоденні графіки, протокол без результату, дайджест, повтор без нового факту.'}
     instructions='\n'.join((COMMON,
       'Оціни новизну й цінність для аудиторії, не жанр. Дата джерела ≠ дата події; історія/річниця допустима з контекстом. Не дублюй факти. evidence і lead_evidence: ID уривка E0001 або точна цитата source 12–320 символів, не меню. Не перекладай.',
       'JSON: decision publish|reject, reason_uk, reject_code (порожній при publish; off_topic|routine_pr|catalog|no_new_fact|thin_source|unsafe|other при reject). Publish: lead_fact_uk, lead_evidence, supporting_facts (0–5) і must_keep (0–8), масиви {fact_uk,evidence}; event_signature {actor,action,object,place,date} (actor/action/object обов’язкові; date точна YYYY-MM-DD або порожня); uncertainty_uk; media_intent none|image_ok|video_central. Reject: лише перші три поля.',
@@ -289,7 +289,7 @@ def parse_review(raw,text,*,spelling_words=()):
 
 def review_prompt(article,source,brief,text,channel=None,*,spelling=None):
     role=lane(channel) if channel is not None else ''
-    policy={'regional':'Відхиляй оперативні статуси, не вимагай розважальності; підтверджені наслідки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
+    policy={'regional':'Відхиляй оперативні статуси, анонси та онлайн-заходи без рішення; підтверджені підсумки допустимі. '+REGIONAL_GUIDANCE+' Незалежно встанови основну тему SOURCE, не довіряй BRIEF, якщо він підмінив її. При підміні теми verdict=reject.', 'science':SCIENCE_REVIEW+' Незнайоме скорочення поясни за SOURCE або заміни підтвердженим описом; якщо local QA вимагає цього, запропонуй fix, не publish.', 'creative':'ПРОДАНО!: не каталог, не вузька довідка. '+CREATIVE_REVIEW+' '+CREATIVE_REVIEW_2415}.get(role,'')
     rules=COMMON+'\n'+policy+('\nНезалежно звір POST із SOURCE, не лише BRIEF. Збережи дати, атрибуцію, умови, must_keep й невизначеність. '
         'Ти контролер, не автор. Текст має звучати самостійним голосом редакції. Не ремонтуй слабку тему. За справді непридатної теми: reject, lead=false, reason_uk почни NO_STORY:, унікальна цитата POST. За виправної подачі — fix. Не вимагай службових фактчек-застережень; збережи істотну невизначеність і конкретну атрибуцію. '
         'JSON verdict publish|fix|reject, checks {lead,grounded,complete,natural_ukrainian,no_padding}: усі булеві; '

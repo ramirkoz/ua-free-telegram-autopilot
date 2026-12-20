@@ -105,7 +105,8 @@ class HardenedV2Store(V2Store):
         from ..visual_story_2422 import gallery_selection
         from .media_pipeline import build_media_bundle
         raw = build_media_bundle(row)
-        if raw.source_kind != 'telegram' and gallery_selection(row,raw):
+        if raw.source_kind != 'telegram' and (gallery_selection(row,raw)
+                or (int(channel.id) in (1,2) and (len({(k,u) for k,u,_ in raw.provenance}) > 1 or (raw.video_embed_count and raw.provenance)))):
             # Keep original source evidence/layout intact. Exact proof and final
             # filters still apply; older collapsed READY can re-fetch its page.
             return False

@@ -1,0 +1,10 @@
+# 2.4.30 — mass-pop / confirmed local facts (candidate)
+
+- CTRL+UA (@cltrua): accessible science and technology; the existing source-grounded selector and reader now require a concrete broad-reader reason, not a world-first breakthrough.
+- ПРОДАНО! (@prrrodano): people, consumption, marketing, culture and share-worthy stories; no invented virality metrics or mandatory commercial angle.
+- ЗАПОРІЖЖЯ | ГРОМАДИ (@regoinzp): verified local outcomes only, not invitation/announcement, online-event-only or transient bridge/traffic status. Adopted decisions or completed material actions remain eligible. Source-only checks run at selection and before send; delivery journal protections remain in place.
+- Exact source media: keep positively proven, independently validated story galleries without a narrow visual-topic requirement; accept validated direct video or scoped primary player with gallery in one captioned album of at most 10. No unrelated, inferred or repeated media; preserve existing provenance, player integrity, download, duplicate and known/unknown delivery checks. Existing central-video requirement is not relaxed. No extra posts to exceed the cap.
+- Preserve full source layout when a gallery, independently proven multi-asset source, or source-bound player is available. Existing legacy reconciliation and Telegram monitoring parity remain unchanged.
+- No changes to sources, cadence, model/provider, budgets, schema, delivery ledger, credentials or operator Data; no new paid stage. Owner private calibration assets remain separate from public code.
+- Offline historical source-only replay: 3,426 retained published rows (914/831/1,681); 91 regional flags for review (56 announcements, 31 transient bridges, 4 online events). These are deterministic candidates, not independently verified violations. No re-publication or live AI calls. Actual cost/throughput and 20 new posts per channel remain operator acceptance criteria.
+- 58 focused offline unittest checks passed, including a mocked mixed Bot API multipart album. Native Windows/CI and actual source-media publication must pass before acceptance; no claim of official or live release.
