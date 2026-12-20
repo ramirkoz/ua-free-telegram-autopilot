@@ -33,8 +33,6 @@ _ACTIVE = re.compile(r'(?iu)\b(?:оголошено|оголосил\w*|трив
 _RESULT = re.compile(r'(?iu)\b(?:загинул\w*|поранен\w*|травмован\w*|зруйнован\w*|пошкоджен\w*|ліквідован\w*|завершил\w*\s+(?:ремонт\w*|будівництв\w*|реконструкці\w*)|відремонтувал\w*)\b')
 
 def regional_reason(article, text=''):
-    from .regional_final_facts_2430 import source_reason as final_facts
-    if issue := final_facts(article, text): return issue
     from .regional_context_2410 import source_reason as context_reason, copy_issue as context_copy
     if issue := (context_copy(article,text) if text else context_reason(article)): return issue
     title=str(field(article,'title')).strip()
@@ -60,7 +58,8 @@ def regional_reason(article, text=''):
             if _SCHEDULE.search(value) and not (consequential_energy or (durable and not _NOW.search(value))):
                 return 'MONITORING_OPERATIONAL_UTILITY_244'
             if not (durable or result or consequential_energy): return 'MONITORING_OPERATIONAL_UTILITY_244'
-    return ''
+    from .regional_final_facts_2430 import source_reason as final_facts
+    return final_facts(article, text)
 
 def source_reason(role, article):
     from .editorial_policy_2420 import source_reason as owner_2420

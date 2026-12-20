@@ -66,12 +66,6 @@ def live_now_exclusion(channel: ChannelConfig, article: Any, *, include_final_fa
     if _POLICY_MARKER not in rules:
         return ""
 
-    # Canonical Zaporizhzhia lane: confirmed outcomes, never a notice feed.
-    if include_final_facts and getattr(channel, "id", None) == 3:
-        from .regional_final_facts_2430 import source_reason
-        if reason := source_reason(article):
-            return reason
-
     # 2.2.10: source-owned municipal editorial veto, independent of AI labels.
     from .monitoring_civic_quality import civic_relevance_exclusion
     civic_reason = civic_relevance_exclusion(channel, article)
@@ -225,6 +219,12 @@ def live_now_exclusion(channel: ChannelConfig, article: Any, *, include_final_fa
     )
     if attack_now and not ordinary_civic_guidance and not settled_aftermath and not strong_settled_result:
         return "Первинне повідомлення про атаку/вибух без стабілізованих підсумків"
+
+    # Canonical Zaporizhzhia lane: confirmed outcomes, never a notice feed.
+    if include_final_facts and getattr(channel, "id", None) == 3:
+        from .regional_final_facts_2430 import source_reason
+        if reason := source_reason(article):
+            return reason
 
     return ""
 

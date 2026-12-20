@@ -299,7 +299,7 @@ def build_publication_media_bundle(
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
         if masspop and gallery_mode:
-            images = selected_gallery(candidates, proof_keys, essential=gallery_required)
+            images = selected_gallery(candidates, proof_keys, essential=gallery_required, limit=24)
             gallery_items_found = max(gallery_items_found, len(images))
             # Only independently proven, story-relevant prepared video can
             # accompany the gallery. No promotion of secondary recommendations.

@@ -25,7 +25,7 @@ def gallery_selection(article,raw):
 def legacy_gallery_selection(article,raw):
     return essential_gallery(article) or bool(raw.gallery_detected and raw.gallery_items_found>=2 and _VISUAL.search(field(article,'title')))
 
-def selected_gallery(candidates, proof_keys, *, essential=False):
+def selected_gallery(candidates, proof_keys, *, essential=False, limit=10):
     from .media_provenance_2414 import asset_key
     from .media import media_identity
     selected=[]; seen=set()
@@ -35,7 +35,7 @@ def selected_gallery(candidates, proof_keys, *, essential=False):
         key=media_identity('image',item.url)
         if key in seen: continue
         seen.add(key); selected.append(item)
-        if len(selected)>=10: break
+        if len(selected)>=limit: break
     return selected
 
 def gallery_incomplete(bundle,items=None):

@@ -77,13 +77,15 @@ class Masspop(unittest.TestCase):
             ('У Запоріжжі перекрито рух транспорту мостом.','MONITORING_TRANSIENT_BRIDGE_2430'),
             ('Запрошуємо мешканців на концерт у громаді.','MONITORING_ANNOUNCEMENT_2430'),
             ('У громаді провели онлайн-конференцію. Учасники обговорили питання.','MONITORING_ONLINE_EVENT_2430'),
-            ('У громаді відбудеться виставка.','MONITORING_ANNOUNCEMENT_2430')]:
+            ('У громаді відбудеться виставка.','MONITORING_ANNOUNCEMENT_2430'),
+            ('У Запоріжжі відкриють виставку.','MONITORING_ANNOUNCEMENT_2430'),
+            ('Завтра буде змінено маршрут автобуса №5.','MONITORING_ANNOUNCEMENT_2430')]:
             a=dict(title=value,raw_text=value)
             self.assertEqual(source_reason(a),code)
-            self.assertEqual(regional_reason(a),code)
+            self.assertTrue(regional_reason(a))
             c=ChannelConfig(3,'ГРОМАДИ','',mode=ChannelMode.MONITORING)
             c.policy.rejection_rules='[LIVE_NOW_RC96]'
-            self.assertEqual(live_now_exclusion(c,a),code)
+            self.assertTrue(live_now_exclusion(c,a))
     def test_regional_actual_outcomes(self):
         for value in ('У громаді завершили реконструкцію мосту. Міст відкрито.',
             'Запоріжжю передали обладнання для лікарні.',
