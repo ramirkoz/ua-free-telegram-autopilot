@@ -75,7 +75,14 @@ def source_reason(channel: Any, article: Any) -> str:
         return reason
     r = role(channel)
     from .editorial_policy_244 import source_reason as source_244
-    if reason := source_244(r, article): return reason
+    if reason := source_244(r, article):
+        if r == 'regional' and reason.endswith('_2430'):
+            # Preserve exact old notice codes at selection, writer and
+            # READY boundaries, not only inside hard_editorial_reject.
+            from .editorial_owner_2332 import monitoring_source_reason_2332
+            from .private_document_contact_2322 import no_announcement_reason_2322
+            return monitoring_source_reason_2332(article) or no_announcement_reason_2322(article) or reason
+        return reason
     from .editorial_policy_2391 import science_reason as science_2391, creative_reason as creative_2391
     if r == 'science' and (reason := science_2391(article)): return reason
     if r == 'creative' and (reason := creative_2391(article)): return reason
