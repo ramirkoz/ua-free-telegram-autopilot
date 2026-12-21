@@ -5,7 +5,7 @@ from .editorial_core_24 import field
 REGIONAL = ("ГРОМАДИ не є сервісом оперативних сповіщень. REJECT усі миттєві статуси навіть від офіційного джерела: "
  "тривога/відбій, рух загроз, перші повідомлення про вибухи, затори, реверс, відкриття/перекриття/відновлення руху, "
  "короткочасні відключення й щоденні оперативні графіки. Дозволено підтверджені наслідки, завершені події, "
- "довгострокові інфраструктурні зміни та завчасні змістовні анонси; не плутай ремонт мосту з повідомленням про його поточну проїзність.")
+ "довгострокові інфраструктурні зміни та ухвалені рішення; не публікуй анонси, запрошення, онлайн-заходи як подію. Результат ремонту, а не поточна проїзність мосту.")
 from .editorial_policy_2420 import RULE as SCIENCE
 CREATIVE = ("Для ПРОДАНО! потрібен конкретний цікавий неспеціалісту факт, оригінальна ідея або виразний сюжет. "
  "Невдалий жарт журналіста в інтерв’ю з 13 журналістами про наукову комунікацію — REJECT: це вузька професійна довідка. "
@@ -58,7 +58,8 @@ def regional_reason(article, text=''):
             if _SCHEDULE.search(value) and not (consequential_energy or (durable and not _NOW.search(value))):
                 return 'MONITORING_OPERATIONAL_UTILITY_244'
             if not (durable or result or consequential_energy): return 'MONITORING_OPERATIONAL_UTILITY_244'
-    return ''
+    from .regional_final_facts_2430 import source_reason as final_facts
+    return final_facts(article, text)
 
 def source_reason(role, article):
     from .editorial_policy_2420 import source_reason as owner_2420

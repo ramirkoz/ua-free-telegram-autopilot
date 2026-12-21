@@ -52,7 +52,7 @@ def civic_shelter_plan_not_alert_2318(source: str) -> bool:
     )
 
 
-def live_now_exclusion(channel: ChannelConfig, article: Any) -> str:
+def live_now_exclusion(channel: ChannelConfig, article: Any, *, include_final_facts: bool = True) -> str:
     """Reject minute-lived or still-unsettled monitoring events when policy opts in.
 
     A 15-minute monitoring cycle is not a real-time alert service. The gate rejects
@@ -219,6 +219,12 @@ def live_now_exclusion(channel: ChannelConfig, article: Any) -> str:
     )
     if attack_now and not ordinary_civic_guidance and not settled_aftermath and not strong_settled_result:
         return "Первинне повідомлення про атаку/вибух без стабілізованих підсумків"
+
+    # Canonical Zaporizhzhia lane: confirmed outcomes, never a notice feed.
+    if include_final_facts and getattr(channel, "id", None) == 3:
+        from .regional_final_facts_2430 import source_reason
+        if reason := source_reason(article):
+            return reason
 
     return ""
 

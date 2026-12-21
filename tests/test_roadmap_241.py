@@ -90,7 +90,7 @@ def test_repair_with_exact_evidence_is_confirmed_once(tmp_path,monkeypatch):
     engine.write(ch,a,selection)
     assert calls==['editorial_selector','writer','reader_gate','final_editor','reader_gate']
 
-@pytest.mark.parametrize('aid', [131996,132279])
+@pytest.mark.parametrize('aid', [132279])
 def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid,monkeypatch):
     store,ch,a=regional(tmp_path,aid);source=p._source(a)
     q=('У Запоріжжі відкриють виставку, присвячену творчості композитора Платона Майбороди' if aid==131996 else 'У 2024 році залишила роботу на заводі, а власну справу зробила основним заняттям.')
@@ -110,6 +110,18 @@ def test_regional_owner_approved_story_uses_new_pipeline(tmp_path,aid,monkeypatc
     assert out.decision==Decision.PUBLISH,out.reason
     assert calls==['monitoring_selector','writer','reader_gate']
     assert p.acceptance(store,ch,a,out.final_text)
+
+def test_2430_owner_no_announcements_supersedes_future_exhibition(tmp_path):
+    # 131996 was approved under the previous explicit advance-cultural-notice
+    # policy. The owner's 21 Dec final-facts rule supersedes that permission.
+    store,ch,a=regional(tmp_path,131996)
+    g=Mock();g.run.side_effect=AssertionError('no paid AI for a future announcement')
+    result=EditorialEngine(store,g).process_article(a['id'])
+    assert result.decision==Decision.REJECT
+    assert result.reason=='MONITORING_ANNOUNCEMENT_2430'
+    assert store.get_article(a['id'])['stage']!='READY'
+    g.run.assert_not_called()
+
 
 def test_actual_claim_job_uses_bounded_rank_without_deletion(tmp_path,monkeypatch):
     store,ch,a,_=case(tmp_path)

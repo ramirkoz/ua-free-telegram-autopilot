@@ -26,16 +26,23 @@ def test_operational_rejected(title):
 @pytest.mark.parametrize('title,raw',[
     ('Відкрили школу на вулиці Перемоги','У громаді після реконструкції відкрили школу.'),
     ('Відкрили новий міст','Міст збудували за два роки.'),
-    ('Міст закрито','Капітальний ремонт триватиме до кінця року.'),
     ('Завершено ремонт мосту','Відремонтували міст після пошкодження.'),
     ('Гаврилівська громада передала плівку військовим','Рулони передано для облаштування укриття.'),
-    ('У Запоріжжі відкриють виставку','Виставка відкриється 20 грудня.'),
     ('У Запоріжжі пошкоджено будинок','Внаслідок атаки пошкоджено будинок; підтверджено наслідки.'),
     ('Без світла 10 тисяч абонентів після атаки','Пошкоджено три підстанції. Відомі підтверджені наслідки атаки.'),
     ('Громада облаштує укриття','Там можна буде перечекати повітряну тривогу.'),
     ('Новий постійний маршрут','Змінено схему руху на постійній основі.')
 ])
 def test_durable_news_not_vetoed(title,raw): assert policy.regional_reason(article(title,raw))==''
+# Owner 21 Dec: prior permission to publish future cultural notices and
+# bridge status (even with planned repair context) is explicitly superseded.
+@pytest.mark.parametrize('title,raw',[
+    ('Міст закрито','Капітальний ремонт триватиме до кінця року.'),
+    ('У Запоріжжі відкриють виставку','Виставка відкриється 20 грудня.'),
+])
+def test_2430_notices_no_longer_eligible(title,raw):
+    assert policy.regional_reason(article(title,raw)).endswith('_2430')
+
 
 def test_ready_body_veto(): assert policy.regional_reason(article('Місцева подія','У громаді відбувся захід.'),'Розпочато реверсивний рух мостом.')=='MONITORING_OPERATIONAL_TRAFFIC_244'
 
