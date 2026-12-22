@@ -1,12 +1,16 @@
 """2.4.33: videos that t.me withholds ("Media is too big") come from the exact source message."""
+import asyncio
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from telegram_autopilot import telegram, telegram_source_video as source_video
 from telegram_autopilot.telegram_source_video import MAX_BYTES, SourceVideoError
-from telegram_autopilot.v2 import strict_ingest
+from telegram_autopilot.telegram_session import SESSION_LOCK
+from telegram_autopilot.v2 import feedback, strict_ingest
 from telegram_autopilot.v2.domain import BlockedBy, Decision, Stage
 from telegram_autopilot.v2.media_pipeline import build_media_bundle, processing_media_gate, source_message_video_gate
 from telegram_autopilot.v2.storage import V2Store
@@ -160,6 +164,100 @@ def test_account_limits_pause_every_request(monkeypatch, options):
     assert source_message_video_gate(article()) == (False, "TELEGRAM_VIDEO_PENDING")
     assert source_message_video_gate(article("video|https://t.me/info_zp/180043"))[1] == "TELEGRAM_VIDEO_PENDING"
     assert (fake.connects, fake.disconnects) == (1, 1)
+
+
+# --- one connection per session ---------------------------------------------
+# Telegram cancels a session used over two parallel connections (AUTH_KEY_DUPLICATED).
+
+def in_parallel(*calls):
+    threads = [threading.Thread(target=call) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert not any(thread.is_alive() for thread in threads)
+
+
+def test_videos_and_analytics_never_connect_in_parallel(monkeypatch):
+    is_open, peaks = [], []
+
+    async def enter():
+        is_open.append(1)
+        peaks.append(len(is_open))
+        await asyncio.sleep(0.05)
+
+    async def leave():
+        is_open.pop()
+
+    fake = connect(monkeypatch, video(), video(message_id=93393))
+    fake.connect, fake.disconnect = enter, leave
+
+    async def analytics(**_kwargs):
+        await enter()
+        await leave()
+        return [], {}
+
+    monkeypatch.setattr(feedback, "_fetch_snapshots_async", analytics)
+    in_parallel(
+        lambda: source_video.source_video_size(URL),
+        lambda: source_video.source_video_size("https://t.me/informzp1/93393"),
+        lambda: source_video.download_source_video(URL),
+        feedback._run_fetch, feedback._run_fetch,
+    )
+    assert peaks == [1] * 5 and not is_open and not SESSION_LOCK.locked()
+
+
+def test_analytics_login_holds_the_session_until_it_disconnects(monkeypatch):
+    seen = []
+
+    class Client:
+        session = SimpleNamespace(save=lambda: "SESSION")
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *_a, **_k: seen.append((name, SESSION_LOCK.locked())) or True
+
+    monkeypatch.setattr("telethon.sync.TelegramClient", Client)
+    monkeypatch.setattr(feedback, "display_user", lambda _me: "operator")
+    assert feedback.authorize_telegram_analytics(
+        api_id=1, api_hash="h", phone="+1", code_callback=str, password_callback=str) == ("SESSION", "operator")
+    assert {"connect", "disconnect"} <= {name for name, _ in seen} and all(held for _, held in seen)
+    assert not SESSION_LOCK.locked()
+
+
+def test_a_waiting_request_obeys_a_pause_set_meanwhile(monkeypatch):
+    fake = connect(monkeypatch, video(), error=FloodWaitError())
+    codes = []
+
+    def ask(url):
+        with pytest.raises(SourceVideoError) as failure:
+            source_video.source_video_size(url)
+        codes.append(str(failure.value))
+
+    SESSION_LOCK.acquire()
+    try:
+        threads = [threading.Thread(target=ask, args=(f"https://t.me/informzp1/{n}",)) for n in (1, 2)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.1)  # both passed the first check and wait for the connection
+    finally:
+        SESSION_LOCK.release()
+    for thread in threads:
+        thread.join(10)
+    assert fake.connects == 1
+    assert sorted(codes) == ["TELEGRAM_SOURCE_VIDEO_COOLDOWN", "TELEGRAM_SOURCE_VIDEO_UNAVAILABLE: FloodWaitError"]
+
+
+def test_a_busy_session_only_postpones_the_post(monkeypatch):
+    fake = connect(monkeypatch, video())
+    monkeypatch.setattr(source_video, "PROBE_TIMEOUT_SECONDS", 0.05)
+    with SESSION_LOCK:
+        assert source_message_video_gate(article()) == (False, "TELEGRAM_VIDEO_PENDING")
+    assert (fake.connects, source_video._RETRY_AT) == (0, {})
+    monkeypatch.setattr(source_video, "PROBE_TIMEOUT_SECONDS", 5)
+    assert source_message_video_gate(article()) == (True, "OK")
 
 
 # --- ownership and permissions ----------------------------------------------

@@ -17,6 +17,8 @@ published and 1005 aged out.
 - Read-only access to public channels already configured as sources: no joins, no read
   marks. Channels or messages that forbid saving content are not downloaded. A flood
   limit or a revoked session pauses every request.
+- Source videos, Telegram Analytics and its login now share one connection at a time:
+  Telegram cancels a session that is used over two parallel connections.
 - Without a configured session, or without the cryptg accelerator, behaviour is
   unchanged. cryptg 0.6.1 (CC0) is added to the portable runtime: pure Python
   decryption runs at about 0.5 MB/s and would freeze the application.

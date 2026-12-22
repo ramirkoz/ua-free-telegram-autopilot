@@ -11,11 +11,11 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import re
-import threading
 import time
 from typing import Any, Awaitable, Callable
 
 from .secrets_store import load_secrets
+from .telegram_session import SESSION_LOCK
 
 MAX_BYTES = 45_000_000  # Bot upload bound, same as telegram.prepare_telegram_media().
 PROBE_TIMEOUT_SECONDS = 25
@@ -27,9 +27,6 @@ _SETTLED_RETRY_SECONDS = 6 * 3600.0  # Absent or protected content will not chan
 _CACHE_LIMIT = 512
 
 _REFERENCE = re.compile(r"https://t\.me/([A-Za-z][A-Za-z0-9_]{3,31})/([1-9]\d*)")
-# One connection of each kind. A long download must not postpone a size check.
-_PROBE_LOCK = threading.Lock()
-_DOWNLOAD_LOCK = threading.Lock()
 _PEERS: dict[str, Any] = {}
 _SIZES: dict[str, int] = {}
 _RETRY_AT: dict[str, float] = {}  # Message URL, or "" for the whole account.
@@ -123,16 +120,28 @@ async def _video_message(client: Any, username: str, post_id: int) -> Any:
     return message
 
 
-def _run(
-    url: str, operation: Callable[[Any, Any], Awaitable[Any]], lock: threading.Lock, timeout: float,
-) -> Any:
-    reference = parse_source_video(url)
-    if reference is None:
+def _check_cooldown(url: str) -> None:
+    if max(_RETRY_AT.get("", 0.0), _RETRY_AT.get(url, 0.0)) > time.monotonic():
+        raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_COOLDOWN")
+
+
+def _run(url: str, operation: Callable[[Any, Any], Awaitable[Any]], timeout: float) -> Any:
+    if parse_source_video(url) is None:
         raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_INVALID_REFERENCE")
     if not available():
         raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_NOT_CONFIGURED")
-    if max(_RETRY_AT.get("", 0.0), _RETRY_AT.get(url, 0.0)) > time.monotonic():
-        raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_COOLDOWN")
+    _check_cooldown(url)
+    if not SESSION_LOCK.acquire(timeout=timeout):
+        raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_BUSY")
+    try:
+        _check_cooldown(url)  # The request this one waited for may have set a pause.
+        return _connected(url, operation, timeout)
+    finally:
+        SESSION_LOCK.release()
+
+
+def _connected(url: str, operation: Callable[[Any, Any], Awaitable[Any]], timeout: float) -> Any:
+    username, post_id = parse_source_video(url)
 
     async def session() -> Any:
         client = _new_client()
@@ -140,12 +149,10 @@ def _run(
             await client.connect()
             if not await client.is_user_authorized():
                 raise _AccountUnavailable("TELEGRAM_SOURCE_VIDEO_SESSION_REVOKED")
-            return await operation(client, await _video_message(client, *reference))
+            return await operation(client, await _video_message(client, username, post_id))
         finally:
             await client.disconnect()
 
-    if not lock.acquire(timeout=timeout):
-        raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_BUSY")
     try:
         return asyncio.run(asyncio.wait_for(session(), timeout))
     except Exception as exc:
@@ -161,10 +168,8 @@ def _run(
                 _SETTLED_RETRY_SECONDS if isinstance(exc, SourceVideoError) else _NETWORK_RETRY_SECONDS)
         if isinstance(exc, SourceVideoError):
             raise
-        _PEERS.pop(reference[0].casefold(), None)
+        _PEERS.pop(username.casefold(), None)
         raise SourceVideoError(f"TELEGRAM_SOURCE_VIDEO_UNAVAILABLE: {type(exc).__name__}") from None
-    finally:
-        lock.release()
 
 
 def source_video_size(url: str) -> int:
@@ -175,7 +180,7 @@ def source_video_size(url: str) -> int:
     async def size(_client: Any, message: Any) -> int:
         return int(message.video.size or 0)
 
-    value = _run(url, size, _PROBE_LOCK, PROBE_TIMEOUT_SECONDS)
+    value = _run(url, size, PROBE_TIMEOUT_SECONDS)
     if len(_SIZES) >= _CACHE_LIMIT:
         _SIZES.clear()
     _SIZES[url] = value
@@ -193,7 +198,7 @@ def download_source_video(url: str) -> tuple[bytes, str]:
         return bytes(data), str(message.video.mime_type or "video/mp4").casefold()
 
     from .video_recovery_2381 import valid_video_container
-    data, mime = _run(url, download, _DOWNLOAD_LOCK, DOWNLOAD_TIMEOUT_SECONDS)
+    data, mime = _run(url, download, DOWNLOAD_TIMEOUT_SECONDS)
     if not valid_video_container(data, mime):
         raise SourceVideoError("TELEGRAM_SOURCE_VIDEO_CONTAINER_UNVERIFIED")
     return data, mime

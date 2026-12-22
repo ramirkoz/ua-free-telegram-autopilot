@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 from ..secrets_store import SecretConfig, load_secrets, save_secrets
+from ..telegram_session import exclusive_session
 from .loghub import event
 from .storage import V2Store, now_iso
 
@@ -17,6 +18,7 @@ FEEDBACK_WINDOW_DAYS = 7
 AUTO_REFRESH_SECONDS = 3 * 60 * 60
 TOTAL_TIMEOUT_SECONDS = 40
 REQUEST_TIMEOUT_SECONDS = 6
+SESSION_WAIT_SECONDS = 180  # Longer than the longest source-video download.
 MESSAGE_CHUNK_SIZE = 40
 MAX_AUTO_POSTS = 40
 MAX_MANUAL_POSTS = 180
@@ -292,6 +294,7 @@ def save_analytics_credentials(*, api_id: int, api_hash: str, phone: str, sessio
     save_secrets(cfg)
 
 
+@exclusive_session(SESSION_WAIT_SECONDS)
 def authorize_telegram_analytics(
     *,
     api_id: int,
@@ -562,6 +565,7 @@ async def _fetch_snapshots_async(
             pass
 
 
+@exclusive_session(SESSION_WAIT_SECONDS)
 def _run_fetch(**kwargs: Any) -> tuple[list[FeedbackSnapshot], dict[str, Any]]:
     async def runner() -> tuple[list[FeedbackSnapshot], dict[str, Any]]:
         return await asyncio.wait_for(_fetch_snapshots_async(**kwargs), timeout=TOTAL_TIMEOUT_SECONDS)
