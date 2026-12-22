@@ -575,8 +575,15 @@ class AIGateway:
         Keep the established short retry for unknown/mixed causes. A proven
         recovery wakes only AI-blocked work through the existing store path.
         """
-        health = self._health_map()
-        models = self._model_health_map()
+        try:
+            health = self._health_map()
+            models = self._model_health_map()
+        except Exception as exc:
+            # Retry optimization is optional; persistent diagnostics must not
+            # replace the original GatewayExhausted with a store read failure.
+            event("ai", "route cooldown evidence unavailable 2431",
+                  cause=type(exc).__name__)
+            return 180
         remaining = []
         now = datetime.now(timezone.utc)
         for slot in slots:

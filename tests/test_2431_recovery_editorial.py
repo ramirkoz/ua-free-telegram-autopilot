@@ -27,6 +27,12 @@ class Recovery(unittest.TestCase):
             self.assertEqual(_failure_meta(error), (ProviderState.NETWORK_DOWN, 60, 'model'))
         self.assertEqual(_failure_meta(_classify_http(410, 'model retired', {}))[0],
                          ProviderState.MODEL_UNSUPPORTED)
+    def test_unavailable_health_snapshot_preserves_default_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gateway = AIGateway(V2Store(Path(tmp)/'test.db'))
+            with patch.object(gateway,'_health_map',side_effect=OSError('read failed')):
+                self.assertEqual(gateway._outage_retry_seconds([], {'openrouter'}),180)
+
     def test_old_model_success_does_not_override_provider_auth(self):
         with tempfile.TemporaryDirectory() as tmp:
             gateway = AIGateway(V2Store(Path(tmp)/'test.db'))
