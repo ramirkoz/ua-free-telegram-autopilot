@@ -150,9 +150,37 @@ def _looks_like_json_generation_failure(detail: str) -> bool:
     )
 
 
-def _classify_http(status: int, detail: str, headers: Mapping[str, str]) -> ProviderAPIError:
+def _openrouter_wrapped_model_denial(status: int, detail: str, host: str) -> bool:
+    """Recognize a narrowly scoped downstream 502 model permission denial.
+
+    OpenRouter wraps the upstream JSON as metadata.raw. Untrusted text alone
+    is not authority to classify a provider credential failure or a model
+    entitlement denial. Require the known envelope and exact inner evidence.
+    """
+    if host != "openrouter.ai" or status != 502:
+        return False
+    try:
+        outer = json.loads(detail)
+        error = outer["error"]
+        if error.get("code") != 502 or str(error.get("message", "")).casefold().strip() != "provider returned error":
+            return False
+        raw = error["metadata"]["raw"]
+        upstream = json.loads(raw) if isinstance(raw, str) else raw
+        inner = upstream["error"]
+        return (
+            str(inner.get("message", "")).casefold().strip().rstrip(".") == "model not allowed"
+            and any(str(inner.get(k, "")).casefold().strip() in {"forbidden", "403"}
+                    for k in ("type", "code"))
+        )
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return False
+
+
+def _classify_http(status: int, detail: str, headers: Mapping[str, str], *, host: str = "") -> ProviderAPIError:
     low = str(detail or "").casefold()
     retry = _retry_after(headers) or _retry_after_body(detail)
+    if _openrouter_wrapped_model_denial(status, detail, host):
+        return ProviderAPIError("HTTP 502: upstream model not allowed (Forbidden)", kind="model_access", status=status)
     # An explicit model/endpoint permission denial is not a rejected API key.
     # Bare 403, region/account restrictions and ambiguous errors stay fail closed.
     if status == 403 and any(x in low for x in (
@@ -261,7 +289,7 @@ def _request_json(
             raise error from exc
         status, response_headers, raw = result.status, result.headers, result.body
         if status >= 400:
-            raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers)
+            raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers, host=host)
         try:
             return status, response_headers, json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -284,9 +312,9 @@ def _request_json(
             status = int(exc.code or 0)
             response_headers = {str(k).casefold(): str(v) for k, v in exc.headers.items()}
             detail = raw.decode("utf-8", errors="replace")
-            classified = _classify_http(status, detail, response_headers)
+            classified = _classify_http(status, detail, response_headers, host=host)
             last_error = classified
-            transient = status == 429 or status in {500, 502, 503, 504}
+            transient = classified.kind != "model_access" and (status == 429 or status in {500, 502, 503, 504})
             if transient and attempt < attempts - 1:
                 retry = int(classified.retry_after or (2 ** attempt))
                 # Long Retry-After values should not pin a channel worker. The caller
@@ -314,7 +342,7 @@ def _request_json(
 
         if status >= 400:
             detail = raw.decode("utf-8", errors="replace")
-            raise _classify_http(status, detail, response_headers)
+            raise _classify_http(status, detail, response_headers, host=host)
         try:
             parsed = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:

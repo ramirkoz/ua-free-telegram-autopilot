@@ -267,17 +267,21 @@ def _failure_meta(exc: Exception) -> tuple[ProviderState, int, str]:
 
     if kind == "model_access":
         return ProviderState.MODEL_UNSUPPORTED, 6 * 3600, "model"
-    if kind == "auth" or any(x in text for x in ("unauthorized", "forbidden", "invalid api key", "credentials/access rejected")):
+    # ProviderAPIError carries classified transport status; raw upstream
+    # metadata (e.g. nested Forbidden in an OpenRouter 502) is not auth proof.
+    status = int(getattr(exc, "status", 0) or 0)
+    if kind == "auth" or (isinstance(exc, ProviderAPIError) and status in {401, 403}):
         return ProviderState.AUTH_ERROR, 1800, "provider"
-    if kind == "configuration" or "не налаштовано" in text or "is missing" in text:
+    if kind == "configuration" or (not kind and ("не налаштовано" in text or "is missing" in text)):
         return ProviderState.CONFIG_ERROR, 900, "provider"
+    if isinstance(exc, ProviderAPIError) and kind == "temporary" and status >= 500:
+        return ProviderState.NETWORK_DOWN, 60, "model"
     if kind == "quota" or any(x in text for x in ("usage limit", "quota/rate limit", "credits exhausted")):
         if "usage limit" in text or "credits exhausted" in text:
             return ProviderState.QUOTA, min(14 * 24 * 3600, max(60, retry_after)) if retry_after > 0 else 3600, "model"
         return ProviderState.QUOTA, min(6 * 3600, max(300, retry_after or 900)), "model"
     # An HTTP 410 or explicit end-of-life is permanent; do not retry every
     # six hours. The quarantine is scoped to this model, never the provider.
-    status = int(getattr(exc, "status", 0) or 0)
     if status == 410 or kind == "gone" or any(x in text for x in ("end of life", "no longer available")):
         return ProviderState.MODEL_UNSUPPORTED, 30 * 24 * 3600, "model"
     # A plain 404 or unknown model may still be a temporary catalog problem.
