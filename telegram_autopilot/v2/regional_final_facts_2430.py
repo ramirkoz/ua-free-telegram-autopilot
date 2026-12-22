@@ -46,11 +46,42 @@ def _result(source):
                and not NOTICE.search(part)
                for part in re.split(r"[.!?\n;]+", source))
 
+# Narrow contradiction: completed event explicitly set in the evening of the
+# source publication day, while trusted timezone-aware source timestamp is morning.
+# Do not infer dates from delivery time, repair dates or flag unrelated schedules.
+_EVENING = re.compile(r"(?iu)\b(?:ввечері|увечері|надвечір|ввечорі|у вечірні години)\s+(\d{1,2})\s+(січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)\b|\b(\d{1,2})\s+(січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)\s+(?:ввечері|увечері|надвечір|ввечорі|у вечірні години)\b")
+_PAST = re.compile(r"(?iu)\b(?:відбул[аои]ся|відбувся|сталося|стався|сталася|зафіксували|зафіксовано|завершили|завершено|провели|проведено|передали|отримали|відкрили|підписали|ухвалили|затвердили)\b")
+
+def future_completion(article, value):
+    from .editorial_integrity_2377 import _stamp
+    from .regional_daily_event_231 import _MONTHS
+    from zoneinfo import ZoneInfo
+    stamp = _stamp(article)
+    if stamp is None:
+        return False
+    local = stamp.astimezone(ZoneInfo("Europe/Kyiv"))
+    # A morning cutoff avoids ambiguity about what exactly counts as evening.
+    if local.hour >= 12:
+        return False
+    for sentence in re.split(r"[.!?\n;]+", str(value or "")[:4000]):
+        if not _PAST.search(sentence):
+            continue
+        for m in _EVENING.finditer(sentence):
+            day, month = (m[1], m[2]) if m[1] else (m[3], m[4])
+            if int(day) == local.day and _MONTHS.get(month.casefold()) == local.month:
+                return True
+    return False
+
+
 def source_reason(article, text=""):
     title = str(field(article, "title")).strip()
     raw = str(field(article, "raw_text")).strip()
     source = title + "\n" + raw[:4000]
     lead = title + "\n" + raw[:900]
+    if future_completion(article, source):
+        return "MONITORING_SOURCE_CHRONOLOGY_2430"
+    if text and future_completion(article, text):
+        return "MONITORING_COPY_CHRONOLOGY_2430"
     durable = bool(DURABLE.search(source))
     if bridge_status(lead) and not durable:
         return "MONITORING_TRANSIENT_BRIDGE_2430"

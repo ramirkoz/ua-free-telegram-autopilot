@@ -15,7 +15,7 @@ from .editorial import EditorialEngine
 from .editorial_pipeline_24 import ManualReview24, enabled as pipeline24_enabled
 from .ingest import IngestService
 from .loghub import event
-from .media_pipeline import processing_media_gate
+from .media_pipeline import processing_media_gate, source_message_video_gate
 from .publisher import Publisher
 from .freshness_fence_241 import source_freshness_rejection, strict_runtime_source_rejection_2367
 from .storage import V2Store
@@ -673,6 +673,18 @@ class RuntimeEngine:
             if channel is None:
                 raise RuntimeError("CHANNEL_MISSING")
             media_ok, media_reason = processing_media_gate(channel, current)
+            if media_ok and str(current["decision"]) == str(Decision.PENDING):
+                media_ok, media_reason = source_message_video_gate(current)
+            if media_reason == "TELEGRAM_SOURCE_VIDEO_TOO_LARGE":
+                # The bot cannot upload it on any later attempt; waiting is pointless.
+                self.store.reject_editorial_article(
+                    article_id, f"{media_reason}: відео джерела більше за 45 МБ, бот не може його надіслати")
+                state.processed += 1
+                self._job_activity(state, "rejected")
+                self._job_activity(state, "completed")
+                event("worker", "source video too large for bot upload, rejected before AI",
+                      channel_id=channel_id, article_id=article_id, reason=media_reason)
+                return True
             if not media_ok:
                 retry_seconds = _media_gate_retry_seconds(channel, media_reason)
                 self.store.defer_job(job_id, blocked_by=BlockedBy.MEDIA, error_code=media_reason, detail="Monitoring channel requires valid media before AI processing", retry_seconds=retry_seconds, count_attempt=False)

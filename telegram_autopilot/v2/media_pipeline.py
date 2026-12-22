@@ -298,6 +298,14 @@ def build_publication_media_bundle(
         lead = choose_editorial_media(candidates,
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
+        if masspop and not gallery_mode:
+            prepared_gallery = selected_gallery(
+                [x for x in candidates if getattr(x, "gallery", False)],
+                proof_keys, limit=24)
+            if len(prepared_gallery) >= 2:
+                gallery_mode = True
+                gallery_detected = True
+                gallery_items_found = max(gallery_items_found, len(prepared_gallery))
         if masspop and gallery_mode:
             images = selected_gallery(candidates, proof_keys, essential=gallery_required, limit=24)
             gallery_items_found = max(gallery_items_found, len(images))
@@ -471,6 +479,25 @@ def processing_media_gate(channel: ChannelConfig, article: Mapping[str, Any] | A
     if raw.count:
         return True, "OK"
     return False, "MEDIA_REQUIRED"
+
+
+def source_message_video_gate(article: Mapping[str, Any] | Any) -> tuple[bool, str]:
+    """Check API-only source videos by size before any AI spending."""
+    from ..telegram_source_video import MAX_BYTES, SourceVideoError, parse_source_video, source_video_size
+    from .loghub import event
+    for item in build_media_bundle(article).items:
+        if item.kind != "video" or parse_source_video(item.url) is None:
+            continue
+        try:
+            size = source_video_size(item.url)
+        except SourceVideoError as exc:
+            event("media", "source message video not readable", level=30, source_url=item.url, code=str(exc))
+            return False, "TELEGRAM_VIDEO_PENDING"
+        event("media", "source message video size checked", source_url=item.url,
+              size_mb=round(size / 1_000_000, 1), accepted=size <= MAX_BYTES)
+        if size > MAX_BYTES:
+            return False, "TELEGRAM_SOURCE_VIDEO_TOO_LARGE"
+    return True, "OK"
 
 
 def media_bundle_complete(bundle: MediaBundle) -> bool:
