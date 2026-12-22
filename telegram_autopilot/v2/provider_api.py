@@ -153,6 +153,14 @@ def _looks_like_json_generation_failure(detail: str) -> bool:
 def _classify_http(status: int, detail: str, headers: Mapping[str, str]) -> ProviderAPIError:
     low = str(detail or "").casefold()
     retry = _retry_after(headers) or _retry_after_body(detail)
+    # An explicit model/endpoint permission denial is not a rejected API key.
+    # Bare 403, region/account restrictions and ambiguous errors stay fail closed.
+    if status == 403 and any(x in low for x in (
+        "you do not have access to this model", "you don't have access to this model",
+        "not authorized to access this model", "access to this model is denied",
+        "permission to access this model",
+    )) and not any(x in low for x in ("invalid api key", "invalid credentials", "account suspended", "region restriction")):
+        return ProviderAPIError("HTTP 403: explicit model access denied", kind="model_access", status=status)
     if status in {401, 403}:
         return ProviderAPIError(f"HTTP {status}: credentials/access rejected", kind="auth", status=status)
     if status == 429:
@@ -178,6 +186,9 @@ def _classify_http(status: int, detail: str, headers: Mapping[str, str]) -> Prov
             kind="validation",
             status=status,
         )
+    # NVIDIA function degradation is a service condition, not model retirement.
+    if status in {400, 409, 422, 503} and "degraded" in low and "function" in low and ("cannot be invoked" in low or "can not be invoked" in low):
+        return ProviderAPIError("Provider function temporarily degraded", kind="temporary", status=status, retry_after=retry)
     if status in {404, 410} or any(token in low for token in ("model_not_found", "no longer available", "end of life", "unknown model")):
         return ProviderAPIError(f"HTTP {status}: model unavailable: {detail[:280]}", kind="model", status=status)
     if status == 413 or any(token in low for token in ("context length", "context_length", "request too large", "too many tokens")):

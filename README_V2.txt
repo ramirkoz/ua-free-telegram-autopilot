@@ -1,4 +1,4 @@
-UA FREE Telegram Autopilot V2 2.4.30 — Mass-pop, source-owned mixed media and confirmed local outcomes
+UA FREE Telegram Autopilot V2 2.4.31 — AI recovery, mass-pop editorial calibration and chronology
 Зупиніть попередню програму. Розпакуйте в нову папку, перенесіть Data і Tools, збережіть резервну копію.
 MediaEngine, встановлений у 2.4.6, повторно не завантажуйте. Лише якщо його немає, запустіть Tools\MediaEngine\Install.cmd.
 Запустіть UA_FREE_Telegram_Autopilot.exe.

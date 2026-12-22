@@ -298,6 +298,14 @@ def build_publication_media_bundle(
         lead = choose_editorial_media(candidates,
             str(_v(article, "title", "") or ""),
             str(_v(article, "raw_text", "") or ""))
+        if masspop and not gallery_mode:
+            prepared_gallery = selected_gallery(
+                [x for x in candidates if getattr(x, "gallery", False)],
+                proof_keys, limit=24)
+            if len(prepared_gallery) >= 2:
+                gallery_mode = True
+                gallery_detected = True
+                gallery_items_found = max(gallery_items_found, len(prepared_gallery))
         if masspop and gallery_mode:
             images = selected_gallery(candidates, proof_keys, essential=gallery_required, limit=24)
             gallery_items_found = max(gallery_items_found, len(images))

@@ -265,6 +265,8 @@ def _failure_meta(exc: Exception) -> tuple[ProviderState, int, str]:
     text = str(exc).casefold()
     retry_after = int(getattr(exc, "retry_after", 0) or 0)
 
+    if kind == "model_access":
+        return ProviderState.MODEL_UNSUPPORTED, 6 * 3600, "model"
     if kind == "auth" or any(x in text for x in ("unauthorized", "forbidden", "invalid api key", "credentials/access rejected")):
         return ProviderState.AUTH_ERROR, 1800, "provider"
     if kind == "configuration" or "не налаштовано" in text or "is missing" in text:
@@ -568,6 +570,39 @@ class AIGateway:
             or _cooldown_active(current.cooldown_until)
         ))
 
+    def _outage_retry_seconds(self, slots, configured: set[str]) -> int:
+        """Avoid repeated queue claims while every eligible route is cooling.
+        Keep the established short retry for unknown/mixed causes. A proven
+        recovery wakes only AI-blocked work through the existing store path.
+        """
+        health = self._health_map()
+        models = self._model_health_map()
+        remaining = []
+        now = datetime.now(timezone.utc)
+        for slot in slots:
+            if slot.provider not in configured:
+                continue
+            provider = health.get(slot.provider)
+            model = models.get((slot.provider, slot.model))
+            if (provider and provider.state in {ProviderState.AUTH_ERROR, ProviderState.CONFIG_ERROR}
+                    and _cooldown_active(provider.cooldown_until)):
+                row = provider
+            elif model and (model.state == ProviderState.MODEL_UNSUPPORTED or _cooldown_active(model.cooldown_until)):
+                row = model
+            else:
+                return 180
+            if row.state == ProviderState.MODEL_UNSUPPORTED:
+                remaining.append(900)
+                continue
+            try:
+                deadline = datetime.fromisoformat(row.cooldown_until.replace("Z", "+00:00"))
+                if deadline.tzinfo is None:
+                    deadline = deadline.replace(tzinfo=timezone.utc)
+                remaining.append(int((deadline - now).total_seconds()) + 1)
+            except (ValueError, TypeError, AttributeError):
+                return 180
+        return max(180, min(900, min(remaining))) if remaining else 180
+
     def _mark_model_success(self, provider: str, model: str, detail: str = "") -> None:
         current = self._model_health_map().get((provider, model), AIModelHealth(provider=provider, model=model))
         current.state = ProviderState.HEALTHY
@@ -689,6 +724,12 @@ class AIGateway:
                 self.store.set_provider_health(current)
                 return current
 
+        # An earlier model success is not evidence of recovery from a newer
+        # provider-wide auth/config failure. Only a real successful request or
+        # authenticated probe clears it. Retain its original cooldown/timestamp.
+        if current.state in {ProviderState.AUTH_ERROR, ProviderState.CONFIG_ERROR} and current.cooldown_until:
+            return current
+
         models = {slot.model for slot in self._provider_slots(provider, cfg)}
         rows = [item for item in self.store.ai_model_health(provider) if item.model in models]
         # Even a HEALTHY model row is not live evidence when it predates the
@@ -774,6 +815,7 @@ class AIGateway:
         current.updated_at = now_iso()
         self.store.set_ai_model_health(current)
         health = self._health_map().get(provider, ProviderHealth(provider=provider))
+        restored = health.state != ProviderState.HEALTHY
         health.state = ProviderState.HEALTHY
         health.model = runtime_model or slot_model
         health.detail = "manual/authenticated health probe OK"
@@ -781,6 +823,10 @@ class AIGateway:
         health.cooldown_until = ""
         health.updated_at = now_iso()
         self.store.set_provider_health(health)
+        if restored:
+            woke = self.store.wake_blocked(BlockedBy.AI, limit=500)
+            event("ai", "provider restored by authenticated probe 2431", provider=provider,
+                  model=health.model, woke_waiting_ai=woke)
 
     def _mark_probe_failure(self, provider: str, model: str, exc: Exception) -> tuple[ProviderState, str]:
         state, seconds, scope = _failure_meta(exc)
@@ -1453,9 +1499,13 @@ class AIGateway:
                 congested=True,
                 failures=failures,
             )
+        retry = self._outage_retry_seconds(route_slots, configured)
+        if retry > 180:
+            event("ai", "all eligible routes cooling 2431", purpose=purpose,
+                  retry_seconds=retry, configured_providers=sorted(configured))
         raise GatewayExhausted(
             "Тимчасово немає придатного AI-маршруту. " + " | ".join(failures[-6:]),
-            retry_seconds=180,
+            retry_seconds=retry,
             provider_outage=True,
             failures=failures,
         )
