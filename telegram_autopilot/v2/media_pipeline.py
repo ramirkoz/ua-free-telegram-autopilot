@@ -481,5 +481,24 @@ def processing_media_gate(channel: ChannelConfig, article: Mapping[str, Any] | A
     return False, "MEDIA_REQUIRED"
 
 
+def source_message_video_gate(article: Mapping[str, Any] | Any) -> tuple[bool, str]:
+    """Check API-only source videos by size before any AI spending."""
+    from ..telegram_source_video import MAX_BYTES, SourceVideoError, parse_source_video, source_video_size
+    from .loghub import event
+    for item in build_media_bundle(article).items:
+        if item.kind != "video" or parse_source_video(item.url) is None:
+            continue
+        try:
+            size = source_video_size(item.url)
+        except SourceVideoError as exc:
+            event("media", "source message video not readable", level=30, source_url=item.url, code=str(exc))
+            return False, "TELEGRAM_VIDEO_PENDING"
+        event("media", "source message video size checked", source_url=item.url,
+              size_mb=round(size / 1_000_000, 1), accepted=size <= MAX_BYTES)
+        if size > MAX_BYTES:
+            return False, "TELEGRAM_SOURCE_VIDEO_TOO_LARGE"
+    return True, "OK"
+
+
 def media_bundle_complete(bundle: MediaBundle) -> bool:
     return bundle.source_media_count <= bundle.count

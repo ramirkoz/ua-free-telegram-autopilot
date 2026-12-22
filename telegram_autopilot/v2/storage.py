@@ -2222,7 +2222,7 @@ class V2Store:
                             genuinely_new_media = media_ready and bool(_media_json_asset_keys(refreshed_media) - known_assets)
                             clean_telegram_snapshot = is_telegram_snapshot and _telegram_media_filter_version(refreshed_layout) >= 2
                             prior_error = str(row["last_error_code"] or "")
-                            refreshed_video_ok = _telegram_video_recovery(refreshed_layout) in {"direct_video", "exact_post_video"} and _media_json_has_video(refreshed_media)
+                            refreshed_video_ok = _telegram_video_recovery(refreshed_layout) in {"direct_video", "exact_post_video", "telegram_api_video"} and _media_json_has_video(refreshed_media)
                             clear_media_block = (
                                 (prior_error == "TELEGRAM_MEDIA_REFRESH_REQUIRED" and clean_telegram_snapshot)
                                 or (prior_error == "TELEGRAM_VIDEO_PENDING" and refreshed_video_ok)

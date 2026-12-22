@@ -390,6 +390,8 @@ def _upgrade_strict_article(username: str, article: CollectedArticle, entry_by_i
         mode = "exact_post_video"
     elif "direct_video" in modes:
         mode = "direct_video"
+    elif "telegram_api_video" in modes:
+        mode = "telegram_api_video"
     elif "poster_fallback" in modes:
         mode = "poster_fallback"
     elif "no_video" in modes:
@@ -640,13 +642,30 @@ def _remember_exact_video_absence(key: tuple[str, int]) -> None:
         _EXACT_VIDEO_NEGATIVE_UNTIL[key] = now + _EXACT_VIDEO_NEGATIVE_TTL_S
 
 
+def _attach_source_message_video(username: str, entry: base.TelegramEntry, post_id: int) -> bool:
+    """Reference the exact post when its page confirms a video but serves no file.
+
+    No API call here: polling stays cheap and every snapshot of the post carries the
+    same reference. The size is checked once before AI, the file is read at delivery.
+    """
+    from ..media import encode_media
+    from ..telegram_source_video import available, parse_source_video, source_video_url
+    url = source_video_url(username, post_id)
+    if parse_source_video(url) is None or not available():
+        return False
+    entry.media.append(encode_media("video", url))
+    entry.video_recovery = "telegram_api_video"
+    return True
+
+
 def _hydrate_exact_video_post(username: str, entry: base.TelegramEntry) -> base.TelegramEntry:
     """Resolve the exact Telegram video outcome and emit one explicit telemetry event.
 
     Modes are intentionally transport-level and channel-agnostic:
     ``direct_video`` (already present on t.me/s), ``exact_post_video`` (recovered
-    from the exact embed), ``poster_fallback`` (same-post visual only), or
-    ``no_video`` (Telegram exposed a video marker but no usable media).
+    from the exact embed), ``telegram_api_video`` (the page withholds the file, e.g.
+    "Media is too big"; it is read through the API at delivery), ``poster_fallback``
+    (same-post visual only), or ``no_video`` (a video marker but no usable media).
     """
     post_id = base._post_number(entry.post)
     if post_id is None:
@@ -667,10 +686,11 @@ def _hydrate_exact_video_post(username: str, entry: base.TelegramEntry) -> base.
 
     cache_key = (username.casefold(), int(post_id))
     if _exact_video_negative_cached(cache_key):
-        entry.video_recovery = (
-            "poster_fallback" if str(getattr(entry, "video_poster_url", "") or "")
-            else "no_video"
-        )
+        if not _attach_source_message_video(username, entry, int(post_id)):
+            entry.video_recovery = (
+                "poster_fallback" if str(getattr(entry, "video_poster_url", "") or "")
+                else "no_video"
+            )
         event(
             "ingest", "exact Telegram video probe cache hit",
             source=username, post_id=post_id, mode=entry.video_recovery,
@@ -707,6 +727,13 @@ def _hydrate_exact_video_post(username: str, entry: base.TelegramEntry) -> base.
             return exact
         if exact is not None:
             _remember_exact_video_absence(cache_key)
+            if _attach_source_message_video(username, entry, int(post_id)):
+                event(
+                    "ingest", "telegram video recovery outcome", source=username, post_id=post_id,
+                    source_url=source_url, mode=entry.video_recovery, media_count=len(entry.media),
+                    discarded_video_thumb=int(getattr(entry, "discarded_video_thumb", 0) or 0),
+                )
+                return entry
     except Exception as exc:
         event(
             "ingest", "telegram exact video hydration failed", level=30, source=username,
