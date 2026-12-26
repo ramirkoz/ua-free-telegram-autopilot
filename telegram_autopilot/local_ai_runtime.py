@@ -18,6 +18,11 @@ OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_MANUAL_BASE_URL = "http://127.0.0.1:8080/v1"
 DEFAULT_MANUAL_MODEL = "local-model"
 
+OLLAMA_APP_NAME = "ollama app.exe"
+# Ollama answers only after its search for a graphics card: up to 15.3 seconds after the
+# start in the logs of the operator laptop (December 2026).
+OLLAMA_START_WAIT_SECONDS = 30.0
+
 _START_LOCK = threading.Lock()
 _LAST_START_ATTEMPT = 0.0
 
@@ -141,7 +146,7 @@ def discover_local_models(*, auto_start: bool = True) -> list[str]:
     except OllamaError as first_error:
         if not auto_start:
             raise LocalAIRuntimeError(str(first_error)) from first_error
-        start_installed_ollama(wait_seconds=15.0)
+        start_installed_ollama()
         try:
             models = _list_ollama_models(timeout=4)
         except OllamaError as exc:
@@ -160,15 +165,26 @@ def _hidden_popen(command: list[str], *, cwd: Path | None = None) -> subprocess.
         "close_fds": True,
     }
     if os.name == "nt":
-        kwargs["creationflags"] = int(getattr(subprocess, "CREATE_NO_WINDOW", 0)) | int(getattr(subprocess, "DETACHED_PROCESS", 0))
-        startupinfo = subprocess.STARTUPINFO()
-        startupinfo.dwFlags |= int(getattr(subprocess, "STARTF_USESHOWWINDOW", 1))
-        startupinfo.wShowWindow = int(getattr(subprocess, "SW_HIDE", 0))
-        kwargs["startupinfo"] = startupinfo
+        # One hidden console that the helpers of the started program share. DETACHED_PROCESS
+        # must not be added: Windows then ignores CREATE_NO_WINDOW and gives no console at all,
+        # so each helper opens a black window (Ollama starts about a dozen to find a graphics card).
+        kwargs["creationflags"] = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return subprocess.Popen(command, **kwargs)  # type: ignore[arg-type]
 
 
-def start_installed_ollama(*, wait_seconds: float = 15.0) -> tuple[Path, bool]:
+def _ollama_start_command(executable: Path) -> list[str]:
+    """Start Ollama as its own command line does: its tray program, with no window.
+
+    That program also starts with Windows and keeps its own server on port 11434. With a
+    separate `ollama serve` on the port it starts a new server every second, all of them fail.
+    """
+    app = executable.with_name(OLLAMA_APP_NAME)
+    if app.is_file():
+        return [str(app), "--hide", "--fast-startup"]
+    return [str(executable), "serve"]
+
+
+def start_installed_ollama(*, wait_seconds: float = OLLAMA_START_WAIT_SECONDS) -> tuple[Path, bool]:
     global _LAST_START_ATTEMPT
     executable = find_ollama_executable()
     if executable is None:
@@ -180,11 +196,11 @@ def start_installed_ollama(*, wait_seconds: float = 15.0) -> tuple[Path, bool]:
         except OllamaError:
             pass
         now = time.monotonic()
-        should_launch = now - _LAST_START_ATTEMPT >= 20.0
+        should_launch = now - _LAST_START_ATTEMPT >= OLLAMA_START_WAIT_SECONDS
         if should_launch:
             _LAST_START_ATTEMPT = now
             try:
-                _hidden_popen([str(executable), "serve"], cwd=executable.parent)
+                _hidden_popen(_ollama_start_command(executable), cwd=executable.parent)
             except OSError as exc:
                 raise LocalAIRuntimeError(f"Не вдалося запустити встановлену Ollama: {exc}") from exc
     deadline = time.monotonic() + max(1.0, float(wait_seconds))
