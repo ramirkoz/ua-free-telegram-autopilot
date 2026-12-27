@@ -267,6 +267,10 @@ def _failure_meta(exc: Exception) -> tuple[ProviderState, int, str]:
 
     if kind == "model_access":
         return ProviderState.MODEL_UNSUPPORTED, 6 * 3600, "model"
+    if kind == "vpn_down":
+        # Every OpenRouter model uses the same VPN: leave this task to the other
+        # providers, and let the next task find the VPN up again.
+        return ProviderState.NETWORK_DOWN, 60, "provider"
     # ProviderAPIError carries classified transport status; raw upstream
     # metadata (e.g. nested Forbidden in an OpenRouter 502) is not auth proof.
     status = int(getattr(exc, "status", 0) or 0)
