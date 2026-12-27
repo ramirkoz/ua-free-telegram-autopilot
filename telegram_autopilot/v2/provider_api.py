@@ -275,7 +275,7 @@ def _request_json(
     from ..adaptive_transport import approved_local_proxy, eligible
     from ..free_vpn_transport import release_enabled
     if host == "openrouter.ai" and (release_enabled() or approved_local_proxy()) and eligible(url, 0):
-        from ..network import NetworkError, fetch_url
+        from ..network import NetworkError, fetch_url, free_vpn_refusal_wait
         _pace_host(host)
         try:
             result = fetch_url(url, method=str(method or "POST").upper(),
@@ -287,6 +287,11 @@ def _request_json(
             error = ProviderAPIError("OpenRouter adaptive transport failed", kind="network")
             error.request_sent = exc.request_sent
             raise error from exc
+        wait = free_vpn_refusal_wait(result)
+        if wait is not None:
+            # The network refused a direct request sent while the VPN was down.
+            # This is no verdict on the key, the account or the model.
+            raise ProviderAPIError(f"VPN для OpenRouter ще не підключився; наступна спроба за {wait} с", kind="vpn_down")
         status, response_headers, raw = result.status, result.headers, result.body
         if status >= 400:
             raise _classify_http(status, raw.decode("utf-8", errors="replace"), response_headers, host=host)
